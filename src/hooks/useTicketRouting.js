@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { createStaffPool, TICKET_TIERS } from '../data/ticketTiers';
 import { BENCHMARK_SCENARIOS, generateTicketStream } from '../data/benchmarkScenarios';
 import { DEFAULT_PARAMS, computeEvaluationMetrics } from '../algorithms/costModel';
@@ -25,35 +25,25 @@ export function useTicketRouting() {
   const [metrics, setMetrics] = useState(() => computeEvaluationMetrics(createStaffPool(4), 0));
   const [benchmarkResults, setBenchmarkResults] = useState([]);
   const [trainingHistory, setTrainingHistory] = useState(sharedQLAgent.trainingHistory);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [speedMs, setSpeedMs] = useState(600);
 
-  // Ubah jumlah staf dinamis (1..10) tanpa menghapus beban staf yang masih aktif
+  // Ubah jumlah staf dinamis (1..10); tiket milik staf yang dikurangi dikembalikan ke antrean (re-balancing)
   const updateDynamicStaffCount = useCallback((newCount) => {
     const clamped = Math.max(1, Math.min(10, Number(newCount)));
     setStaffCount(clamped);
-    setStaffList((prev) => {
-      if (clamped === prev.length) return prev;
-      if (clamped > prev.length) {
-        const added = Array.from({ length: clamped - prev.length }, (_, i) => {
-          const num = prev.length + i + 1;
-          return {
-            id: `STF-${String(num).padStart(2, '0')}`,
-            name: `Staf ${num}`,
-            status: 'ACTIVE',
-            activeLoad: 0,
-            maxCapacity: params.maxCapacity,
-            tickets: [],
-          };
-        });
-        const next = [...prev, ...added];
-        setMetrics(computeEvaluationMetrics(next, 0));
-        return next;
-      } else {
-        const next = prev.slice(0, clamped);
-        setMetrics(computeEvaluationMetrics(next, 0));
-        return next;
-      }
-    });
-  }, [params.maxCapacity]);
+    if (clamped === staffList.length) return;
+    let next;
+    if (clamped > staffList.length) {
+      next = [...staffList, ...createStaffPool(clamped, params.maxCapacity).slice(staffList.length)];
+    } else {
+      const returned = staffList.slice(clamped).flatMap((s) => s.tickets);
+      if (returned.length) setTicketQueue((q) => [...returned, ...q]);
+      next = staffList.slice(0, clamped);
+    }
+    setStaffList(next);
+    setMetrics(computeEvaluationMetrics(next, 0));
+  }, [staffList, params.maxCapacity]);
 
   // Toggle status ACTIVE / OFFLINE pada staf tertentu (Dynamic Obstacle)
   const toggleStaffStatus = useCallback((staffId) => {
@@ -124,6 +114,14 @@ export function useTicketRouting() {
       ...prev.slice(0, 29),
     ]);
   }, [ticketQueue, selectedAlgorithm, staffList, params]);
+
+  // Animasi otomatis: kirim 1 tiket tiap speedMs sampai antrean habis
+  useEffect(() => {
+    if (!isPlaying) return undefined;
+    if (ticketQueue.length === 0) { setIsPlaying(false); return undefined; }
+    const id = setTimeout(dispatchNextTicket, speedMs);
+    return () => clearTimeout(id);
+  }, [isPlaying, ticketQueue, speedMs, dispatchNextTicket]);
 
   // Eksekusi seluruh antrean tiket sekaligus
   const dispatchAllTickets = useCallback(() => {
@@ -264,5 +262,9 @@ export function useTicketRouting() {
     trainingHistory,
     runFullBenchmark,
     benchmarkResults,
+    isPlaying,
+    setIsPlaying,
+    speedMs,
+    setSpeedMs,
   };
 }
