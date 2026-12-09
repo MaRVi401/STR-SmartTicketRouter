@@ -1,78 +1,55 @@
-import { calculateAssignmentCost, evaluateMetrics } from './costModel';
-
-function getStateKey(operator, ticket) {
-  const loadLevel =
-    operator.activeLoad < 100 ? 'LOW' : operator.activeLoad < 220 ? 'MED' : 'HIGH';
-  const hasSame = operator.tickets.some((t) => t.serviceCode === ticket.serviceCode)
-    ? 'DUP'
-    : 'UNIQ';
-  return `${loadLevel}_${hasSame}_${ticket.tier}`;
-}
+import { calculateAssignmentCost } from './costModel';
+import { sharedQLAgent } from './qLearning';
 
 /**
- * Hybrid (A* + Q-Learning):
- * f_hybrid(n) = g(n) + h_A*(n) - (alphaWeight * Q(s, a))
+ * Algoritma Hybrid (A* + Q-Learning):
+ * Menggabungkan presisi heuristik pemerataan beban A* dengan kebijakan adaptif Q-Learning:
+ * f_hybrid(n) = g(n) + w1 * h(n) - w2 * Q(s, a)
  */
-export function runHybridAStarQL(
-  tickets,
-  initialOperators,
-  qTable = {},
-  config = { lambda: 50, hybridAlpha: 0.35 }
-) {
-  const startTime = performance.now();
-  const operators = JSON.parse(JSON.stringify(initialOperators));
-  const assignments = [];
+export function selectStaffHybrid(ticket, staffList, params, agent = sharedQLAgent) {
+  const activeStaff = staffList.filter((s) => s.status === 'ACTIVE');
+  if (activeStaff.length === 0) return null;
 
-  for (const ticket of tickets) {
-    const activeOps = operators.filter((op) => op.online);
-    if (activeOps.length === 0) break;
+  const w1 = params?.hybridWeightHeuristic ?? 0.6;
+  const w2 = params?.hybridWeightQL ?? 0.4;
 
-    const totalCurrentLoad = activeOps.reduce((sum, op) => sum + op.activeLoad, 0);
-    const idealAvgLoad =
-      (totalCurrentLoad + ticket.baseWeight * ticket.priorityMultiplier) /
-      activeOps.length;
+  const totalCurrentLoad = activeStaff.reduce((sum, s) => sum + s.activeLoad, 0);
+  const avgTeamLoad = totalCurrentLoad / activeStaff.length;
+  const idealAverageAfterTicket = (totalCurrentLoad + ticket.effectiveWeight) / activeStaff.length;
 
-    let bestOp = null;
-    let lowestHybridScore = Infinity;
+  const candidates = activeStaff.map((staff) => {
+    const costBreakdown = calculateAssignmentCost(staff, ticket, activeStaff, params);
+    const gScore = costBreakdown.totalCost;
 
-    for (const op of activeOps) {
-      // 1. Komponen A*: g(n) + h(n)
-      const g = calculateAssignmentCost(op, ticket, config.lambda);
-      const projectedLoad = op.activeLoad + ticket.baseWeight * ticket.priorityMultiplier;
-      const specialtyBonus = op.specialty === ticket.serviceCode ? -15 : 0;
-      const h = Math.abs(projectedLoad - idealAvgLoad) + specialtyBonus;
+    // Komponen Heuristik A*
+    const gapFromIdeal = Math.max(0, costBreakdown.projectedLoad - idealAverageAfterTicket);
+    const hScore = gapFromIdeal * 1.35;
 
-      // 2. Komponen Q-Learning: memori pengalaman historis Q(s, a)
-      const sKey = getStateKey(op, ticket);
-      const qVal = qTable[sKey]?.[op.id] || 0;
+    // Komponen Policy Q-Learning
+    const tierBucket = ticket.level <= 3 ? 'L' : ticket.level <= 7 ? 'M' : 'H';
+    const relLoad = avgTeamLoad === 0 ? 0 : staff.activeLoad / Math.max(1, avgTeamLoad);
+    const loadBucket = relLoad < 0.75 ? 'LOW' : relLoad <= 1.15 ? 'MID' : 'HIGH';
+    const isMonoton = staff.tickets.some((t) => t.tierId === ticket.tierId) ? 'DUP' : 'NEW';
+    const stateKey = `${tierBucket}_${loadBucket}_${isMonoton}`;
+    const qValue = agent.getQValue(stateKey);
 
-      // Penggabungan skor Hybrid
-      const fHybrid = g + h - config.hybridAlpha * qVal;
+    // Evaluasi Hybrid (meminimalkan biaya + deviasi heuristik, memaksimalkan Q-value)
+    const hybridScore = gScore + w1 * hScore - w2 * qValue;
 
-      if (fHybrid < lowestHybridScore) {
-        lowestHybridScore = fHybrid;
-        bestOp = op;
-      }
-    }
+    return {
+      staff,
+      score: hybridScore,
+      gScore,
+      hScore,
+      qScore: qValue,
+      breakdown: costBreakdown,
+      reason: `Hybrid f=${hybridScore.toFixed(1)} [g=${gScore.toFixed(0)} + ${w1}·h(${hScore.toFixed(1)}) - ${w2}·Q(${qValue.toFixed(1)})]`,
+    };
+  });
 
-    if (bestOp) {
-      bestOp.activeLoad += ticket.baseWeight * ticket.priorityMultiplier;
-      bestOp.tickets.push(ticket);
-      assignments.push({
-        ticketId: ticket.id,
-        serviceCode: ticket.serviceCode,
-        operatorId: bestOp.id,
-        operatorName: bestOp.name,
-        cost: Number(lowestHybridScore.toFixed(1)),
-      });
-    }
-  }
-
-  const endTime = performance.now();
+  candidates.sort((a, b) => a.score - b.score);
   return {
-    algorithm: 'Hybrid (A* + Q-Learning)',
-    operators,
-    assignments,
-    metrics: evaluateMetrics(operators, endTime - startTime),
+    selected: candidates[0],
+    rankings: candidates,
   };
 }

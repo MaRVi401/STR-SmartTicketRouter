@@ -1,71 +1,112 @@
+export const DEFAULT_PARAMS = {
+  monotonyPenaltyAlpha: 35, // Penalti jika staf mendapat tipe tiket yang sama berulang
+  maxCapacity: 250,         // Batas maksimal beban aktif per staf
+  hybridWeightHeuristic: 0.6,
+  hybridWeightQL: 0.4,
+};
+
 /**
- * Menghitung biaya penugasan tiket ke staf operator:
- * Cost(s, t) = B_aktif(s) + (W_base(t) * P_prioritas(t)) + (lambda * N_sejenis(s, jenis(t)))
+ * Menghitung biaya penugasan tiket ke staf tertentu sesuai PRD Bab 4.2:
+ * Cost(j, t) = L_j + W_eff + P_monoton(j, T_i) + P_overload(j)
  */
-export function calculateAssignmentCost(operator, ticket, lambdaPenalty = 50) {
-  if (!operator.online) return Infinity;
+export function calculateAssignmentCost(staff, ticket, allActiveStaff, params = DEFAULT_PARAMS) {
+  const { monotonyPenaltyAlpha = 35, maxCapacity = 250 } = params;
 
-  const effectiveTicketWeight = ticket.baseWeight * ticket.priorityMultiplier;
-  const sameTypeCount = operator.tickets.filter(
-    (t) => t.serviceCode === ticket.serviceCode
-  ).length;
+  // Hitung berapa kali staf ini sudah memegang tipe tiket yang sama (T-01 .. T-10)
+  const sameTierCount = staff.tickets.filter((t) => t.tierId === ticket.tierId).length;
+  const monotonyPenalty = monotonyPenaltyAlpha * sameTierCount;
 
-  const homogeneityPenalty = lambdaPenalty * sameTypeCount;
-  return operator.activeLoad + effectiveTicketWeight + homogeneityPenalty;
+  // Cek apakah melebihi kapasitas maksimal (jika masih ada staf lain yang muat, beri penalti besar)
+  const projectedLoad = staff.activeLoad + ticket.effectiveWeight;
+  const hasAvailableAlternative = allActiveStaff.some(
+    (s) => s.id !== staff.id && s.activeLoad + ticket.effectiveWeight <= maxCapacity
+  );
+
+  let overloadPenalty = 0;
+  if (projectedLoad > maxCapacity) {
+    overloadPenalty = hasAvailableAlternative ? 1000 : (projectedLoad - maxCapacity) * 3;
+  }
+
+  // Batasan khusus tiket T-09 & T-10 (maksimal 1 tiket ekstrem aktif jika ada staf lain yang belum pegang)
+  let extremePenalty = 0;
+  if (ticket.level >= 9 && sameTierCount >= 1) {
+    const othersWithoutExtreme = allActiveStaff.some(
+      (s) => s.id !== staff.id && !s.tickets.some((t) => t.level >= 9)
+    );
+    if (othersWithoutExtreme) extremePenalty = 250;
+  }
+
+  const totalCost =
+    staff.activeLoad + ticket.effectiveWeight + monotonyPenalty + overloadPenalty + extremePenalty;
+
+  return {
+    totalCost,
+    projectedLoad,
+    monotonyPenalty,
+    overloadPenalty,
+    extremePenalty,
+    sameTierCount,
+  };
 }
 
 /**
- * Menghitung 4 metrik evaluasi penelitian (BAB IV)
+ * Menghitung 4 Metrik Evaluasi BAB IV (PRD Bab 6)
  */
-export function evaluateMetrics(operators, executionTimeMs) {
-  const activeOps = operators.filter((op) => op.online);
-  if (activeOps.length === 0) {
-    return { stdDev: 0, diversityIndex: 0, avgTurnaround: 0, executionTimeMs };
+export function computeEvaluationMetrics(staffList, executionTimeMs = 0) {
+  const activeStaff = staffList.filter((s) => s.status === 'ACTIVE');
+  const K = activeStaff.length;
+
+  if (K === 0) {
+    return {
+      stdDevLoad: 0,
+      jainsFairness: 1,
+      diversityEntropy: 0,
+      avgLoad: 0,
+      maxLoad: 0,
+      minLoad: 0,
+      executionTimeMs,
+    };
   }
 
-  // 1. Standar Deviasi Beban Kerumitan (semakin kecil = semakin merata)
-  const loads = activeOps.map((op) => op.activeLoad);
-  const meanLoad = loads.reduce((a, b) => a + b, 0) / activeOps.length;
-  const variance =
-    loads.reduce((acc, val) => acc + Math.pow(val - meanLoad, 2), 0) /
-    activeOps.length;
-  const stdDev = Math.sqrt(variance);
+  const loads = activeStaff.map((s) => s.activeLoad);
+  const sumLoad = loads.reduce((acc, v) => acc + v, 0);
+  const avgLoad = sumLoad / K;
 
-  // 2. Indeks Diversitas Tugas (Shannon Entropy rata-rata per staf)
+  // 1. Standar Deviasi Beban Kerumitan (sigma_L) -> Mendekati 0 semakin merata
+  const variance = loads.reduce((acc, v) => acc + Math.pow(v - avgLoad, 2), 0) / K;
+  const stdDevLoad = Math.sqrt(variance);
+
+  // 2. Jain's Fairness Index -> Mendekati 1.0 semakin adil
+  const sumSqLoad = loads.reduce((acc, v) => acc + v * v, 0);
+  const jainsFairness = sumSqLoad === 0 ? 1 : (sumLoad * sumLoad) / (K * sumSqLoad);
+
+  // 3. Rata-rata Shannon Entropy untuk Diversitas Tipe Tiket (T-01 .. T-10) per staf
   let totalEntropy = 0;
-  activeOps.forEach((op) => {
-    const total = op.tickets.length;
-    if (total === 0) return;
-    const freq = {};
-    op.tickets.forEach((t) => {
-      freq[t.serviceCode] = (freq[t.serviceCode] || 0) + 1;
+  activeStaff.forEach((staff) => {
+    const totalTickets = staff.tickets.length;
+    if (totalTickets <= 1) return;
+
+    const freqMap = {};
+    staff.tickets.forEach((t) => {
+      freqMap[t.tierId] = (freqMap[t.tierId] || 0) + 1;
     });
+
     let entropy = 0;
-    Object.values(freq).forEach((count) => {
-      const p = count / total;
+    Object.values(freqMap).forEach((count) => {
+      const p = count / totalTickets;
       entropy -= p * Math.log2(p);
     });
     totalEntropy += entropy;
   });
-  const diversityIndex = totalEntropy / activeOps.length;
-
-  // 3. Rata-rata Waktu Penyelesaian / Turnaround Time (dalam menit simulasi)
-  let totalWait = 0;
-  let totalTickets = 0;
-  activeOps.forEach((op) => {
-    let cumulativeTime = 0;
-    op.tickets.forEach((t) => {
-      cumulativeTime += t.baseWeight;
-      totalWait += cumulativeTime;
-      totalTickets += 1;
-    });
-  });
-  const avgTurnaround = totalTickets > 0 ? totalWait / totalTickets : 0;
+  const diversityEntropy = totalEntropy / K;
 
   return {
-    stdDev: Number(stdDev.toFixed(2)),
-    diversityIndex: Number(diversityIndex.toFixed(3)),
-    avgTurnaround: Number(avgTurnaround.toFixed(1)),
+    stdDevLoad: Number(stdDevLoad.toFixed(2)),
+    jainsFairness: Number(jainsFairness.toFixed(4)),
+    diversityEntropy: Number(diversityEntropy.toFixed(3)),
+    avgLoad: Number(avgLoad.toFixed(1)),
+    maxLoad: Math.max(...loads),
+    minLoad: Math.min(...loads),
     executionTimeMs: Number(executionTimeMs.toFixed(3)),
   };
 }

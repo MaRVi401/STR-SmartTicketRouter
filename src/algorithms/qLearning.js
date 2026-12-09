@@ -1,110 +1,163 @@
-import { evaluateMetrics } from './costModel';
-import { generateScenarioTickets } from '../data/servicePresets';
+import { calculateAssignmentCost, computeEvaluationMetrics } from './costModel';
+import { createStaffPool, TICKET_TIERS } from '../data/ticketTiers';
+import { createSeededRandom } from '../data/benchmarkScenarios';
 
-// Representasi state: kategori tingkat beban staf + kecocokan jenis tiket
-function getStateKey(operator, ticket) {
-  const loadLevel =
-    operator.activeLoad < 100 ? 'LOW' : operator.activeLoad < 220 ? 'MED' : 'HIGH';
-  const hasSame = operator.tickets.some((t) => t.serviceCode === ticket.serviceCode)
-    ? 'DUP'
-    : 'UNIQ';
-  return `${loadLevel}_${hasSame}_${ticket.tier}`;
+/**
+ * Representasi state terkuantisasi agar Q-Table generalizable untuk K = 1..10 staf:
+ * [tierBucket, loadLevelBucket, hasSameTierBefore]
+ */
+function buildStateKey(staff, ticket, avgTeamLoad) {
+  const tierBucket = ticket.level <= 3 ? 'L' : ticket.level <= 7 ? 'M' : 'H';
+  const relLoad = avgTeamLoad === 0 ? 0 : staff.activeLoad / Math.max(1, avgTeamLoad);
+  const loadBucket = relLoad < 0.75 ? 'LOW' : relLoad <= 1.15 ? 'MID' : 'HIGH';
+  const isMonoton = staff.tickets.some((t) => t.tierId === ticket.tierId) ? 'DUP' : 'NEW';
+  return `${tierBucket}_${loadBucket}_${isMonoton}`;
 }
 
-export function trainQLearningAgent(initialOperators, episodes = 200, lambda = 50) {
-  const qTable = {};
-  const alpha = 0.15; // Learning rate
-  const gamma = 0.85; // Discount factor
-  let epsilon = 0.9; // Exploration rate
-  const rewardHistory = [];
+export class QLearningTicketAgent {
+  constructor() {
+    this.qTable = new Map();
+    this.isTrained = false;
+    this.trainingHistory = [];
+    this.initDefaultPolicy();
+  }
 
-  for (let ep = 0; ep < episodes; ep++) {
-    const ops = JSON.parse(JSON.stringify(initialOperators));
-    const sampleTickets = generateScenarioTickets('DAILY_PEAK', ep + 1);
-    let totalEpisodeReward = 0;
+  // Baseline policy ringan sebelum user menjalankan training penuh
+  initDefaultPolicy() {
+    const seedEntries = [
+      ['H_LOW_NEW', 85],
+      ['H_LOW_DUP', 45],
+      ['H_MID_NEW', 35],
+      ['H_HIGH_NEW', -40],
+      ['H_HIGH_DUP', -90],
+      ['M_LOW_NEW', 70],
+      ['M_MID_NEW', 45],
+      ['M_HIGH_NEW', -20],
+      ['L_LOW_NEW', 60],
+      ['L_MID_NEW', 50],
+      ['L_HIGH_NEW', 10],
+    ];
+    seedEntries.forEach(([k, v]) => this.qTable.set(k, v));
+  }
 
-    for (const ticket of sampleTickets) {
-      const activeOps = ops.filter((o) => o.online);
-      if (activeOps.length === 0) break;
+  getQValue(stateKey) {
+    return this.qTable.has(stateKey) ? this.qTable.get(stateKey) : 20;
+  }
 
-      let chosenOp;
-      if (Math.random() < epsilon) {
-        chosenOp = activeOps[Math.floor(Math.random() * activeOps.length)];
-      } else {
-        let bestVal = -Infinity;
-        for (const op of activeOps) {
-          const sKey = getStateKey(op, ticket);
-          const qVal = qTable[sKey]?.[op.id] || 0;
-          if (qVal > bestVal) {
-            bestVal = qVal;
-            chosenOp = op;
-          }
+  /**
+   * Melatih agen Q-Learning pada variasi jumlah staf (1..10) dan tiket acak (T-01..T-10)
+   */
+  train({ episodes = 250, alpha = 0.15, gamma = 0.9, epsilon = 0.2, seed = 2305001 } = {}, params) {
+    const rng = createSeededRandom(seed);
+    this.qTable.clear();
+    const history = [];
+
+    for (let ep = 1; ep <= episodes; ep++) {
+      // Variasikan jumlah staf secara dinamis (1 s.d. 10 staf) di tiap episode
+      const staffCount = 1 + Math.floor(rng() * 10);
+      const staffPool = createStaffPool(staffCount, params?.maxCapacity || 250);
+      const ticketBatchSize = 12 + Math.floor(rng() * 18);
+      let episodeReward = 0;
+
+      for (let step = 0; step < ticketBatchSize; step++) {
+        const tier = TICKET_TIERS[Math.floor(rng() * TICKET_TIERS.length)];
+        const ticket = {
+          ticketId: `TRN-${step}`,
+          tierId: tier.id,
+          level: tier.level,
+          baseWeight: tier.baseWeight,
+          effectiveWeight: tier.baseWeight,
+        };
+
+        const avgLoad = staffPool.reduce((s, st) => s + st.activeLoad, 0) / staffPool.length;
+        let chosenIdx = 0;
+
+        // Epsilon-greedy action selection
+        if (rng() < epsilon) {
+          chosenIdx = Math.floor(rng() * staffPool.length);
+        } else {
+          let bestQ = -Infinity;
+          staffPool.forEach((st, idx) => {
+            const q = this.getQValue(buildStateKey(st, ticket, avgLoad));
+            if (q > bestQ) {
+              bestQ = q;
+              chosenIdx = idx;
+            }
+          });
         }
+
+        const chosenStaff = staffPool[chosenIdx];
+        const stateKey = buildStateKey(chosenStaff, ticket, avgLoad);
+        const costInfo = calculateAssignmentCost(chosenStaff, ticket, staffPool, params);
+
+        // Eksekusi penugasan sementara
+        chosenStaff.activeLoad += ticket.effectiveWeight;
+        chosenStaff.tickets.push(ticket);
+
+        // Reward berdasarkan Jain's Fairness Index setelah penugasan dikurangi penalti
+        const metrics = computeEvaluationMetrics(staffPool);
+        const reward =
+          metrics.jainsFairness * 100 -
+          costInfo.monotonyPenalty * 0.8 -
+          (costInfo.overloadPenalty > 0 ? 80 : 0);
+
+        episodeReward += reward;
+
+        // Bellman update
+        const oldQ = this.getQValue(stateKey);
+        const nextAvgLoad = staffPool.reduce((s, st) => s + st.activeLoad, 0) / staffPool.length;
+        const maxNextQ = Math.max(
+          ...staffPool.map((st) => this.getQValue(buildStateKey(st, ticket, nextAvgLoad)))
+        );
+
+        const updatedQ = oldQ + alpha * (reward + gamma * maxNextQ - oldQ);
+        this.qTable.set(stateKey, updatedQ);
       }
 
-      const sKey = getStateKey(chosenOp, ticket);
-      if (!qTable[sKey]) qTable[sKey] = {};
-      const oldQ = qTable[sKey][chosenOp.id] || 0;
-
-      // Hitung reward: positif jika beban rendah & tiket unik, negatif jika menumpuk/homogen
-      const sameCount = chosenOp.tickets.filter(
-        (t) => t.serviceCode === ticket.serviceCode
-      ).length;
-      const newLoad = chosenOp.activeLoad + ticket.baseWeight * ticket.priorityMultiplier;
-      const reward = 200 - newLoad * 0.6 - sameCount * lambda;
-
-      chosenOp.activeLoad = newLoad;
-      chosenOp.tickets.push(ticket);
-      totalEpisodeReward += reward;
-
-      const maxNextQ = Math.max(...Object.values(qTable[sKey]), 0);
-      qTable[sKey][chosenOp.id] = oldQ + alpha * (reward + gamma * maxNextQ - oldQ);
+      if (ep % Math.max(1, Math.floor(episodes / 25)) === 0 || ep === 1) {
+        history.push({
+          episode: ep,
+          avgReward: Number((episodeReward / ticketBatchSize).toFixed(2)),
+        });
+      }
     }
 
-    epsilon = Math.max(0.05, epsilon * 0.985);
-    rewardHistory.push({ episode: ep + 1, reward: Math.round(totalEpisodeReward) });
+    this.isTrained = true;
+    this.trainingHistory = history;
+    return history;
   }
-
-  return { qTable, rewardHistory };
 }
 
-export function runQLearning(tickets, initialOperators, qTable = {}, config = { lambda: 50 }) {
-  const startTime = performance.now();
-  const operators = JSON.parse(JSON.stringify(initialOperators));
-  const assignments = [];
+export const sharedQLAgent = new QLearningTicketAgent();
 
-  for (const ticket of tickets) {
-    const activeOps = operators.filter((op) => op.online);
-    if (activeOps.length === 0) break;
+export function selectStaffQLearning(ticket, staffList, params, agent = sharedQLAgent) {
+  const activeStaff = staffList.filter((s) => s.status === 'ACTIVE');
+  if (activeStaff.length === 0) return null;
 
-    let bestOp = activeOps[0];
-    let maxQ = -Infinity;
+  const avgTeamLoad = activeStaff.reduce((sum, s) => sum + s.activeLoad, 0) / activeStaff.length;
 
-    for (const op of activeOps) {
-      const sKey = getStateKey(op, ticket);
-      const qVal = qTable[sKey]?.[op.id] ?? -op.activeLoad * 0.5;
-      if (qVal > maxQ) {
-        maxQ = qVal;
-        bestOp = op;
-      }
-    }
+  const candidates = activeStaff.map((staff) => {
+    const stateKey = buildStateKey(staff, ticket, avgTeamLoad);
+    const qValue = agent.getQValue(stateKey);
+    const costBreakdown = calculateAssignmentCost(staff, ticket, activeStaff, params);
 
-    bestOp.activeLoad += ticket.baseWeight * ticket.priorityMultiplier;
-    bestOp.tickets.push(ticket);
-    assignments.push({
-      ticketId: ticket.id,
-      serviceCode: ticket.serviceCode,
-      operatorId: bestOp.id,
-      operatorName: bestOp.name,
-      cost: Number((-maxQ).toFixed(1)),
-    });
-  }
+    // Konversi Q-value ke skala minimasi skor agar seragam dengan Dijkstra & A*
+    const effectiveScore = -qValue + (costBreakdown.overloadPenalty > 0 ? 500 : 0);
 
-  const endTime = performance.now();
+    return {
+      staff,
+      score: effectiveScore,
+      gScore: costBreakdown.totalCost,
+      hScore: 0,
+      qScore: qValue,
+      breakdown: costBreakdown,
+      reason: `Q-Learning Q(${stateKey})=${qValue.toFixed(1)}`,
+    };
+  });
+
+  candidates.sort((a, b) => a.score - b.score);
   return {
-    algorithm: 'Q-Learning (ML)',
-    operators,
-    assignments,
-    metrics: evaluateMetrics(operators, endTime - startTime),
+    selected: candidates[0],
+    rankings: candidates,
   };
 }

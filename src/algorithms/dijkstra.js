@@ -1,43 +1,33 @@
-import { calculateAssignmentCost, evaluateMetrics } from './costModel';
+import { calculateAssignmentCost } from './costModel';
 
-export function runDijkstra(tickets, initialOperators, config = { lambda: 50 }) {
-  const startTime = performance.now();
-  const operators = JSON.parse(JSON.stringify(initialOperators));
-  const assignments = [];
+/**
+ * Adaptasi Dijkstra untuk State-Space Ticket Assignment:
+ * Mengevaluasi seluruh node staf aktif secara blind cost-based search tanpa heuristik pengarah,
+ * memilih edge penugasan dengan akumulasi cost g(n) minimum.
+ */
+export function selectStaffDijkstra(ticket, staffList, params) {
+  const activeStaff = staffList.filter((s) => s.status === 'ACTIVE');
+  if (activeStaff.length === 0) return null;
 
-  for (const ticket of tickets) {
-    let bestOp = null;
-    let minCost = Infinity;
+  // Priority queue sederhana berbasis biaya kumulatif g(n)
+  const candidates = activeStaff.map((staff) => {
+    const costBreakdown = calculateAssignmentCost(staff, ticket, activeStaff, params);
+    const gScore = costBreakdown.totalCost;
 
-    // Dijkstra mengevaluasi seluruh node staf aktif tanpa pemangkasan heuristik
-    for (const op of operators) {
-      if (!op.online) continue;
-      // Simulasi relaksasi jalur penuh
-      const cost = calculateAssignmentCost(op, ticket, config.lambda);
-      if (cost < minCost) {
-        minCost = cost;
-        bestOp = op;
-      }
-    }
+    return {
+      staff,
+      score: gScore,
+      gScore,
+      hScore: 0,
+      qScore: 0,
+      breakdown: costBreakdown,
+      reason: `Dijkstra g(n)=${gScore.toFixed(1)} (Beban awal: ${staff.activeLoad}, Penalti monoton: +${costBreakdown.monotonyPenalty})`,
+    };
+  });
 
-    if (bestOp) {
-      bestOp.activeLoad += ticket.baseWeight * ticket.priorityMultiplier;
-      bestOp.tickets.push(ticket);
-      assignments.push({
-        ticketId: ticket.id,
-        serviceCode: ticket.serviceCode,
-        operatorId: bestOp.id,
-        operatorName: bestOp.name,
-        cost: Number(minCost.toFixed(1)),
-      });
-    }
-  }
-
-  const endTime = performance.now();
+  candidates.sort((a, b) => a.score - b.score);
   return {
-    algorithm: 'Dijkstra',
-    operators,
-    assignments,
-    metrics: evaluateMetrics(operators, endTime - startTime),
+    selected: candidates[0],
+    rankings: candidates,
   };
 }

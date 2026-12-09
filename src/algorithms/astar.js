@@ -1,64 +1,40 @@
-import { calculateAssignmentCost, evaluateMetrics } from './costModel';
+import { calculateAssignmentCost } from './costModel';
 
-export function runAStar(tickets, initialOperators, config = { lambda: 50 }) {
-  const startTime = performance.now();
-  const operators = JSON.parse(JSON.stringify(initialOperators));
-  const assignments = [];
+/**
+ * Adaptasi A-Star (A*) dengan Heuristik Keseimbangan Global:
+ * f(n) = g(n) + h(n)
+ * di mana h(n) mengukur deviasi proyeksi beban staf terhadap rata-rata beban ideal seluruh tim.
+ */
+export function selectStaffAStar(ticket, staffList, params) {
+  const activeStaff = staffList.filter((s) => s.status === 'ACTIVE');
+  if (activeStaff.length === 0) return null;
 
-  for (const ticket of tickets) {
-    const activeOps = operators.filter((op) => op.online);
-    if (activeOps.length === 0) break;
+  const totalCurrentLoad = activeStaff.reduce((sum, s) => sum + s.activeLoad, 0);
+  const idealAverageAfterTicket = (totalCurrentLoad + ticket.effectiveWeight) / activeStaff.length;
 
-    const totalCurrentLoad = activeOps.reduce((sum, op) => sum + op.activeLoad, 0);
-    const idealAvgLoad =
-      (totalCurrentLoad + ticket.baseWeight * ticket.priorityMultiplier) /
-      activeOps.length;
+  const candidates = activeStaff.map((staff) => {
+    const costBreakdown = calculateAssignmentCost(staff, ticket, activeStaff, params);
+    const gScore = costBreakdown.totalCost;
 
-    let bestOp = null;
-    let lowestF = Infinity;
+    // Heuristik h(n): seberapa jauh proyeksi beban staf ini melampaui rata-rata ideal tim
+    const gapFromIdeal = Math.max(0, costBreakdown.projectedLoad - idealAverageAfterTicket);
+    const hScore = gapFromIdeal * 1.35;
+    const fScore = gScore + hScore;
 
-    // Urutkan kandidat awal berdasarkan beban terendah (priority queue simulation)
-    const sortedCandidates = [...activeOps].sort(
-      (a, b) => a.activeLoad - b.activeLoad
-    );
+    return {
+      staff,
+      score: fScore,
+      gScore,
+      hScore,
+      qScore: 0,
+      breakdown: costBreakdown,
+      reason: `A* f(n)=${fScore.toFixed(1)} [g=${gScore.toFixed(0)} + h=${hScore.toFixed(1)} deviasi rata-rata]`,
+    };
+  });
 
-    for (const op of sortedCandidates) {
-      // g(n): biaya aktual penugasan & pinalti homogenitas
-      const g = calculateAssignmentCost(op, ticket, config.lambda);
-
-      // h(n): heuristik jarak terhadap target beban rata-rata ideal + bonus spesialisasi
-      const projectedLoad = op.activeLoad + ticket.baseWeight * ticket.priorityMultiplier;
-      const specialtyBonus = op.specialty === ticket.serviceCode ? -15 : 0;
-      const h = Math.abs(projectedLoad - idealAvgLoad) + specialtyBonus;
-
-      const f = g + h;
-      if (f < lowestF) {
-        lowestF = f;
-        bestOp = op;
-      }
-
-      // Pemangkasan cabang (pruning) jika beban kandidat berikutnya sudah jauh melampaui optimal
-      if (op.activeLoad > lowestF) break;
-    }
-
-    if (bestOp) {
-      bestOp.activeLoad += ticket.baseWeight * ticket.priorityMultiplier;
-      bestOp.tickets.push(ticket);
-      assignments.push({
-        ticketId: ticket.id,
-        serviceCode: ticket.serviceCode,
-        operatorId: bestOp.id,
-        operatorName: bestOp.name,
-        cost: Number(lowestF.toFixed(1)),
-      });
-    }
-  }
-
-  const endTime = performance.now();
+  candidates.sort((a, b) => a.score - b.score);
   return {
-    algorithm: 'A* (A-Star)',
-    operators,
-    assignments,
-    metrics: evaluateMetrics(operators, endTime - startTime),
+    selected: candidates[0],
+    rankings: candidates,
   };
 }
