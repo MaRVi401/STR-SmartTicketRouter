@@ -7,9 +7,6 @@ const REWARD_FAIRNESS_SCALE = 500;
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, Number.isFinite(value) ? value : min));
 
-/**
- * State terkuantisasi agar Q-Table berlaku untuk K = 1..10 staf: [bucket tier]_[bucket beban]_[NEW|DUP]
- */
 export function buildStateKey(staff, ticket, avgTeamLoad) {
   const tierBucket = ticket.level <= 3 ? 'L' : ticket.level <= 7 ? 'M' : 'H';
   const relLoad = avgTeamLoad === 0 ? 0 : staff.activeLoad / Math.max(1, avgTeamLoad);
@@ -24,15 +21,8 @@ export class QLearningTicketAgent {
     this.isTrained = false;
     this.episodesTrained = 0;
     this.trainingHistory = [];
-    this.initDefaultPolicy();
-  }
-
-  initDefaultPolicy() {
-    [
-      ['H_LOW_NEW', 85], ['H_LOW_DUP', 45], ['H_MID_NEW', 35], ['H_HIGH_NEW', -40], ['H_HIGH_DUP', -90],
-      ['M_LOW_NEW', 70], ['M_MID_NEW', 45], ['M_HIGH_NEW', -20],
-      ['L_LOW_NEW', 60], ['L_MID_NEW', 50], ['L_HIGH_NEW', 10],
-    ].forEach(([key, value]) => this.qTable.set(key, value));
+    // Otomatis melatih kebijakan awal agar Q-Learning & Hybrid langsung optimal saat aplikasi dibuka
+    this.train({ episodes: 1500, alpha: 0.15, gamma: 0.3, epsilon: 0.3, seed: DEFAULT_SEED });
   }
 
   getQValue(stateKey) {
@@ -43,7 +33,6 @@ export class QLearningTicketAgent {
     return { isTrained: this.isTrained, states: this.qTable.size, episodes: this.episodesTrained };
   }
 
-  /** Melatih agen pada K = 2..10 staf acak dan tiket acak (T-01 s.d. T-10). */
   train(config = {}, params) {
     const episodes = Math.round(clamp(config.episodes ?? 1500, 10, 5000));
     const alpha = clamp(config.alpha ?? 0.15, 0.01, 1);
@@ -58,7 +47,6 @@ export class QLearningTicketAgent {
     let windowCount = 0;
 
     for (let ep = 1; ep <= episodes; ep++) {
-      // Mulai dari K = 2 agar setiap keputusan memiliki komparasi keadilan antarstaf
       const staffCount = 2 + Math.floor(rng() * (MAX_STAFF - 1));
       const staffPool = createStaffPool(staffCount);
       const batchSize = 12 + Math.floor(rng() * 18);

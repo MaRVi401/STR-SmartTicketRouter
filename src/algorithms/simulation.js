@@ -63,11 +63,12 @@ const median = (values) => {
   return sorted[Math.floor(sorted.length / 2)];
 };
 
-/** Menjalankan semua skenario pada keempat algoritma. Waktu = median beberapa eksekusi setelah pemanasan (JIT). */
-export function runBenchmark(scenarios, params, seed, repeats = 15) {
+const BATCH_RUNS = 100;
+
+/** Menjalankan semua skenario pada keempat algoritma dengan batch timing agar presisi mikrodetik terbaca. */
+export function runBenchmark(scenarios, params, seed, repeats = 7) {
   const streams = scenarios.map((s) => generateTicketStream(s.ticketCount, s.distribution, seed));
 
-  // Pemanasan global agar algoritma yang kebetulan dijalankan pertama tidak dirugikan
   scenarios.forEach((scenario, i) => {
     Object.values(ALGORITHM_RUNNERS).forEach((runner) => {
       for (let n = 0; n < 3; n++) simulateScenario(runner, scenario, streams[i], params);
@@ -83,8 +84,10 @@ export function runBenchmark(scenarios, params, seed, repeats = 15) {
       const timings = [];
       for (let i = 0; i < repeats; i++) {
         const t0 = performance.now();
-        finalStaff = simulateScenario(runner, scenario, stream, params);
-        timings.push(performance.now() - t0);
+        for (let b = 0; b < BATCH_RUNS; b++) {
+          finalStaff = simulateScenario(runner, scenario, stream, params);
+        }
+        timings.push((performance.now() - t0) / BATCH_RUNS);
       }
       metricsByAlgo[runner.id] = computeEvaluationMetrics(finalStaff, median(timings));
     });

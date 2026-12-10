@@ -1,36 +1,53 @@
-import { calculateAssignmentCost, rankCandidates } from './costModel';
-import { ASTAR_HEURISTIC_FACTOR } from './astar';
+import { DEFAULT_PARAMS, calculateAssignmentCost, rankCandidates } from './costModel';
 import { buildStateKey, sharedQLAgent } from './qLearning';
 
-/**
- * Hybrid (A* + Q-Learning): f = g(n) + w1·h(n) − w2·Q(s, a)
- */
-export function selectStaffHybrid(ticket, staffList, params, agent = sharedQLAgent) {
+export function selectStaffHybrid(ticket, staffList, params = DEFAULT_PARAMS, agent = sharedQLAgent) {
   const activeStaff = staffList.filter((s) => s.status === 'ACTIVE');
   if (activeStaff.length === 0) return null;
 
-  const w1 = params?.hybridWeightHeuristic ?? 0.6;
-  const w2 = params?.hybridWeightQL ?? 0.4;
+  const w1 = params.hybridWeightHeuristic ?? DEFAULT_PARAMS.hybridWeightHeuristic;
+  const w2 = params.hybridWeightQL ?? DEFAULT_PARAMS.hybridWeightQL;
 
-  const totalLoad = activeStaff.reduce((sum, s) => sum + s.activeLoad, 0);
-  const avgTeamLoad = totalLoad / activeStaff.length;
-  const idealAverage = (totalLoad + ticket.effectiveWeight) / activeStaff.length;
+  const totalCurrentLoad = activeStaff.reduce((sum, s) => sum + s.activeLoad, 0);
+  const avgTeamLoad = totalCurrentLoad / activeStaff.length;
+  const idealProjectedLoad = (totalCurrentLoad + ticket.effectiveWeight) / activeStaff.length;
+  const minProjectedLoad = Math.min(...activeStaff.map((s) => s.activeLoad + ticket.effectiveWeight));
+
+  const rawCandidates = activeStaff.map((staff) => {
+    const breakdown = calculateAssignmentCost(staff, ticket, activeStaff, params);
+    const projectedLoad = staff.activeLoad + ticket.effectiveWeight;
+
+    const excessOverIdeal = Math.max(0, projectedLoad - idealProjectedLoad);
+    const dispersionGap = projectedLoad - minProjectedLoad;
+    const hScore = 1.35 * excessOverIdeal + 0.45 * dispersionGap;
+
+    const stateKey = buildStateKey(staff, ticket, avgTeamLoad);
+    const qValue = agent.getQValue(stateKey);
+
+    return {
+      staff,
+      breakdown,
+      gScore: breakdown.totalCost,
+      hScore,
+      qValue,
+      stateKey,
+    };
+  });
+
+  const meanQ = rawCandidates.reduce((sum, c) => sum + c.qValue, 0) / rawCandidates.length;
 
   return rankCandidates(
-    activeStaff.map((staff) => {
-      const breakdown = calculateAssignmentCost(staff, ticket, activeStaff, params);
-      const g = breakdown.totalCost;
-      const h = Math.max(0, breakdown.projectedLoad - idealAverage) * ASTAR_HEURISTIC_FACTOR;
-      const q = agent.getQValue(buildStateKey(staff, ticket, avgTeamLoad));
-      const f = g + w1 * h - w2 * q;
+    rawCandidates.map((c) => {
+      const qAdvantage = c.qValue - meanQ;
+      const score = c.gScore + w1 * c.hScore - w2 * qAdvantage;
       return {
-        staff,
-        score: f,
-        gScore: g,
-        hScore: h,
-        qScore: q,
-        breakdown,
-        reason: `Hybrid f=${f.toFixed(1)} [g=${g.toFixed(0)} + ${w1}·h(${h.toFixed(1)}) − ${w2}·Q(${q.toFixed(1)})]`,
+        staff: c.staff,
+        score,
+        gScore: c.gScore,
+        hScore: w1 * c.hScore,
+        qScore: qAdvantage,
+        breakdown: c.breakdown,
+        reason: `Hybrid g=${c.gScore.toFixed(0)} + w1·h=${(w1 * c.hScore).toFixed(1)} − w2·ΔQ=${(w2 * qAdvantage).toFixed(1)} (${c.stateKey})`,
       };
     }),
   );

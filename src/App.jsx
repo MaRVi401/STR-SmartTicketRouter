@@ -5,14 +5,14 @@ import KpiStrip from './components/KpiStrip';
 import Sidebar from './components/Sidebar';
 import WorkloadBoard from './components/WorkloadBoard';
 import DecisionPanel from './components/DecisionPanel';
-import TrainingModal from './components/TrainingModal';
+import SettingsModal from './components/SettingsModal';
 import BenchmarkModal from './components/BenchmarkModal';
 
 export default function App() {
   const r = useTicketRouting();
-  const [trainingOpen, setTrainingOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [benchmarkOpen, setBenchmarkOpen] = useState(false);
-  const closeTraining = useCallback(() => setTrainingOpen(false), []);
+  const closeSettings = useCallback(() => setSettingsOpen(false), []);
   const closeBenchmark = useCallback(() => setBenchmarkOpen(false), []);
 
   return (
@@ -20,8 +20,7 @@ export default function App() {
       <Header
         selectedAlgorithm={r.selectedAlgorithm}
         setSelectedAlgorithm={r.setSelectedAlgorithm}
-        qStatus={r.qStatus}
-        onOpenTraining={() => setTrainingOpen(true)}
+        onOpenSettings={() => setSettingsOpen(true)}
         onOpenBenchmark={() => setBenchmarkOpen(true)}
       />
 
@@ -37,12 +36,8 @@ export default function App() {
           resetSimulation={r.resetSimulation}
           syncInitialQueue={r.syncInitialQueue}
           enqueueManualTicket={r.enqueueManualTicket}
-          params={r.params}
-          updateParams={r.updateParams}
           isPlaying={r.isPlaying}
           setIsPlaying={r.setIsPlaying}
-          speedMs={r.speedMs}
-          setSpeedMs={r.setSpeedMs}
         />
 
         <main className="flex min-w-0 flex-1 flex-col gap-3 p-4 lg:overflow-y-auto">
@@ -60,8 +55,23 @@ export default function App() {
         <DecisionPanel lastDecision={r.lastDecision} routingLogs={r.routingLogs} selectedAlgorithm={r.selectedAlgorithm} />
       </div>
 
-      <TrainingModal isOpen={trainingOpen} onClose={closeTraining} onTrain={r.runQLTraining} trainingHistory={r.trainingHistory} qStatus={r.qStatus} />
-      <BenchmarkModal isOpen={benchmarkOpen} onClose={closeBenchmark} onRunBenchmark={r.runFullBenchmark} benchmarkResults={r.benchmarkResults} qStatus={r.qStatus} />
+      <SettingsModal
+        isOpen={settingsOpen}
+        onClose={closeSettings}
+        params={r.params}
+        updateParams={r.updateParams}
+        onTrain={r.runQLTraining}
+        trainingHistory={r.trainingHistory}
+        qStatus={r.qStatus}
+      />
+
+      <BenchmarkModal
+        isOpen={benchmarkOpen}
+        onClose={closeBenchmark}
+        onRunBenchmark={r.runFullBenchmark}
+        benchmarkResults={r.benchmarkResults}
+        qStatus={r.qStatus}
+      />
     </div>
   );
 }

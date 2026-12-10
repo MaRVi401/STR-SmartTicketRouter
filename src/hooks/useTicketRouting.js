@@ -7,6 +7,7 @@ import { addTicketToStaff, getRunner, resizeStaff, runBenchmark, takeStaffOfflin
 
 const INITIAL_STAFF = 4;
 const INITIAL_TICKETS = 16;
+const PLAY_INTERVAL_MS = 450;
 const LOG_LIMIT = 100;
 
 const buildLog = (ticket, result, algorithm) => ({
@@ -31,7 +32,6 @@ export function useTicketRouting() {
   const [trainingHistory, setTrainingHistory] = useState(sharedQLAgent.trainingHistory);
   const [qStatus, setQStatus] = useState(() => sharedQLAgent.getStatus());
   const [isPlaying, setIsPlaying] = useState(false);
-  const [speedMs, setSpeedMs] = useState(600);
   const manualSeq = useRef(0);
   const lastDispatchedIdRef = useRef(null);
 
@@ -39,11 +39,8 @@ export function useTicketRouting() {
   const hasActiveStaff = staffList.some((s) => s.status === 'ACTIVE');
   const canDispatch = ticketQueue.length > 0 && hasActiveStaff;
 
-  // Pastikan state play langsung berhenti permanen jika antrean habis atau seluruh staf offline
   useEffect(() => {
-    if (isPlaying && !canDispatch) {
-      setIsPlaying(false);
-    }
+    if (isPlaying && !canDispatch) setIsPlaying(false);
   }, [isPlaying, canDispatch]);
 
   const returnToQueue = useCallback((tickets) => {
@@ -82,7 +79,6 @@ export function useTicketRouting() {
   const dispatchNextTicket = useCallback(() => {
     if (!canDispatch) return;
     const [ticket, ...rest] = ticketQueue;
-    // Cegah double-dispatch tiket yang sama akibat klik ganda dalam satu siklus render
     if (!ticket || lastDispatchedIdRef.current === ticket.ticketId) return;
     lastDispatchedIdRef.current = ticket.ticketId;
 
@@ -129,25 +125,24 @@ export function useTicketRouting() {
 
   useEffect(() => {
     if (!isPlaying || !canDispatch) return undefined;
-    const id = setTimeout(dispatchNextTicket, speedMs);
+    const id = setTimeout(dispatchNextTicket, PLAY_INTERVAL_MS);
     return () => clearTimeout(id);
-  }, [isPlaying, canDispatch, speedMs, dispatchNextTicket]);
+  }, [isPlaying, canDispatch, dispatchNextTicket]);
 
-  const resetSimulation = useCallback((distribution = 'balanced', count = INITIAL_TICKETS, seed = Date.now()) => {
+  const resetSimulation = useCallback((distribution = 'balanced', count = INITIAL_TICKETS) => {
     setIsPlaying(false);
     lastDispatchedIdRef.current = null;
     setStaffList(createStaffPool(staffList.length));
-    setTicketQueue(generateTicketStream(count, distribution, seed));
+    setTicketQueue(generateTicketStream(count, distribution, DEFAULT_SEED));
     setRoutingLogs([]);
     setLastDecision(null);
     setDecisionTimeMs(0);
   }, [staffList.length]);
 
-  // Perbarui antrean langsung jika simulasi belum dimulai (belum ada tiket diproses)
-  const syncInitialQueue = useCallback((distribution, count, seed) => {
+  const syncInitialQueue = useCallback((distribution, count) => {
     if (routingLogs.length > 0) return;
     lastDispatchedIdRef.current = null;
-    setTicketQueue(generateTicketStream(count, distribution, seed));
+    setTicketQueue(generateTicketStream(count, distribution, DEFAULT_SEED));
   }, [routingLogs.length]);
 
   const updateParams = useCallback((patch) => {
@@ -175,7 +170,7 @@ export function useTicketRouting() {
     ticketQueue, canDispatch, enqueueManualTicket, dispatchNextTicket, dispatchAllTickets, resetSimulation, syncInitialQueue,
     routingLogs, lastDecision, metrics,
     params, updateParams,
-    isPlaying, setIsPlaying, speedMs, setSpeedMs,
+    isPlaying, setIsPlaying,
     qStatus, trainingHistory, runQLTraining,
     benchmarkResults, runFullBenchmark,
   };
