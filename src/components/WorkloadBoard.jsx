@@ -1,55 +1,102 @@
-import React from 'react';
-import { Power } from 'lucide-react';
+import { IconAlertTriangle, IconCircleCheck, IconFlame, IconPower, IconUserOff } from '@tabler/icons-react';
+import { formatDuration } from '../data/ticketTiers';
 
-const LEGEND = [['bg-emerald-500', 'T1–T3 Mudah'], ['bg-amber-500', 'T4–T6 Menengah'], ['bg-orange-500', 'T7–T8 Sulit'], ['bg-red-600', 'T9–T10 Ekstrem']];
+const LEGEND = [
+  ['bg-emerald-500', 'T-01–03 Mudah'],
+  ['bg-amber-500', 'T-04–06 Menengah'],
+  ['bg-orange-500', 'T-07–08 Sulit'],
+  ['bg-red-600', 'T-09–10 Ekstrem'],
+];
+const QUEUE_PREVIEW = 14;
 
-export default function WorkloadBoard({ staffList, toggleStaffStatus, ticketQueue, lastAssignedId, capacity }) {
+export default function WorkloadBoard({ staffList, toggleStaffStatus, ticketQueue, lastAssignedId, capacity, hasActiveStaff }) {
   const maxLoad = Math.max(capacity, ...staffList.map((s) => s.activeLoad));
   const scale = maxLoad * 1.08;
-  const shown = ticketQueue.slice(0, 14);
+  const preview = ticketQueue.slice(0, QUEUE_PREVIEW);
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col gap-3">
-      <section className="bg-slate-900 border border-slate-800 rounded-xl px-4 py-3">
-        <div className="flex items-center justify-between mb-2 gap-3">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-slate-300">Antrean masuk · {ticketQueue.length} menunggu</h2>
-          <div className="hidden md:flex gap-3 text-[11px] text-slate-400">
-            {LEGEND.map(([c, l]) => <span key={l} className="flex items-center gap-1"><i className={`w-2.5 h-2.5 rounded-sm ${c}`} />{l}</span>)}
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
+      {!hasActiveStaff && (
+        <div role="alert" className="flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">
+          <IconAlertTriangle size={16} stroke={1.75} className="shrink-0" />
+          Semua staf sedang offline, tiket tidak dapat didistribusikan. Aktifkan minimal satu staf dengan ikon power di bawah.
+        </div>
+      )}
+
+      <section className="rounded-xl border border-slate-800 bg-slate-900 px-4 py-3">
+        <div className="mb-2 flex items-center justify-between gap-3">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-slate-300">
+            Antrean masuk <span className="font-normal normal-case text-slate-500">· {ticketQueue.length} menunggu · tiket paling kiri diproses lebih dulu</span>
+          </h2>
+          <div className="hidden gap-3 text-[11px] text-slate-400 md:flex">
+            {LEGEND.map(([color, label]) => (
+              <span key={label} className="flex items-center gap-1"><i className={`h-2.5 w-2.5 rounded-sm ${color}`} />{label}</span>
+            ))}
           </div>
         </div>
         {ticketQueue.length === 0 ? (
-          <div className="text-xs text-slate-500 py-1.5">Antrean kosong — semua tiket sudah terdistribusi. Tekan Reset untuk antrean baru.</div>
+          <div className="flex items-center gap-1.5 py-1.5 text-xs text-slate-500">
+            <IconCircleCheck size={15} stroke={1.75} className="text-emerald-500" />
+            Antrean kosong, semua tiket sudah terdistribusi. Tekan Reset untuk membuat antrean baru.
+          </div>
         ) : (
-          <div className="flex gap-1.5 overflow-hidden items-center">
-            {shown.map((t, i) => (
-              <div key={`${t.ticketId}-${i}`} title={`${t.ticketId} • ${t.tierName}`} className={`shrink-0 px-2 py-1 rounded-md border text-[11px] ${i === 0 ? 'border-indigo-400 bg-indigo-500/15 text-white' : 'border-slate-700 bg-slate-800/60 text-slate-300'}`}>
-                <b>{t.tierId}</b> <span className="text-slate-400">{t.effectiveWeight}{t.isUrgent ? ' 🔥' : ''}</span>
+          <div className="flex items-center gap-1.5 overflow-hidden">
+            {preview.map((t, i) => (
+              <div
+                key={`${t.ticketId}-${i}`}
+                title={`${t.ticketId} · ${t.tierName} · ~${formatDuration(t.estMinutes)}${t.isUrgent ? ' · mendesak' : ''}`}
+                className={`flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-[11px] ${i === 0 ? 'border-indigo-400 bg-indigo-500/15 text-white' : 'border-slate-700 bg-slate-800/60 text-slate-300'}`}
+              >
+                <i className={`h-2 w-2 rounded-full ${t.color}`} />
+                <b>{t.tierId}</b>
+                <span className="tabular-nums text-slate-400">{t.effectiveWeight}</span>
+                {t.isUrgent && <IconFlame size={12} stroke={2} className="text-rose-400" />}
               </div>
             ))}
-            {ticketQueue.length > shown.length && <span className="text-[11px] text-slate-500 shrink-0">+{ticketQueue.length - shown.length}</span>}
+            {ticketQueue.length > preview.length && <span className="shrink-0 text-[11px] text-slate-500">+{ticketQueue.length - preview.length}</span>}
           </div>
         )}
       </section>
 
-      <section className="flex-1 min-h-0 bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col">
-        <h2 className="text-xs font-bold uppercase tracking-wider text-slate-300 mb-3">Beban kerja per staf <span className="font-normal normal-case text-slate-500">· garis putus-putus = kapasitas · klik ikon power untuk offline/online</span></h2>
-        <div className="flex-1 min-h-[220px] flex items-stretch gap-2.5">
+      <section className="flex min-h-0 flex-1 flex-col rounded-xl border border-slate-800 bg-slate-900 p-4">
+        <h2 className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-300">
+          Beban kerja per staf
+          <span className="font-normal normal-case text-slate-500"> · garis putus-putus = kapasitas maks ({capacity} pt) · ikon power = offline/online</span>
+        </h2>
+        <div className="flex min-h-[240px] flex-1 items-stretch gap-2.5 overflow-x-auto">
           {staffList.map((s) => {
-            const off = s.status === 'OFFLINE';
+            const offline = s.status === 'OFFLINE';
             const over = s.activeLoad > capacity;
             return (
-              <div key={s.id} className={`flex-1 min-w-0 flex flex-col items-center gap-1.5 ${off ? 'opacity-40' : ''}`}>
-                <div className={`text-[11px] font-bold ${over ? 'text-rose-400' : 'text-white'}`}>{s.activeLoad}</div>
-                <div className={`relative w-full flex-1 rounded-lg bg-slate-950 border overflow-hidden flex flex-col-reverse ${s.id === lastAssignedId ? 'border-indigo-400 ring-2 ring-indigo-400/40' : over ? 'border-rose-500/60' : 'border-slate-800'}`}>
-                  {s.tickets.map((t, i) => (
-                    <div key={`${t.ticketId}-${i}`} title={`${t.ticketId} • ${t.tierId} • ${t.effectiveWeight} pt`} style={{ height: `${(t.effectiveWeight / scale) * 100}%` }} className={`${t.color} border-t border-slate-950/70 text-[9px] leading-none text-white/90 flex items-center justify-center overflow-hidden transition-all duration-300`}>
-                      {t.tierId.replace('T-', '')}
-                    </div>
-                  ))}
-                  <div className="absolute inset-x-0 border-t border-dashed border-rose-400/70 pointer-events-none" style={{ bottom: `${(capacity / scale) * 100}%` }} />
+              <div key={s.id} className={`flex min-w-[3rem] flex-1 flex-col items-center gap-1.5 ${offline ? 'opacity-50' : ''}`}>
+                <div className={`flex items-center gap-0.5 text-[11px] font-bold tabular-nums ${over ? 'text-rose-400' : 'text-white'}`}>
+                  {over && <IconAlertTriangle size={12} stroke={2} />}{s.activeLoad}
                 </div>
-                <button onClick={() => toggleStaffStatus(s.id)} title={off ? 'Aktifkan' : 'Set offline'} className={`p-1 rounded-md border ${off ? 'border-rose-500/40 text-rose-400' : 'border-emerald-500/40 text-emerald-400'}`}><Power className="w-3 h-3" /></button>
-                <div className="text-[10px] text-slate-400 truncate w-full text-center">{s.name} · {s.tickets.length}</div>
+                <div className={`relative w-full flex-1 overflow-hidden rounded-lg border bg-slate-950 ${s.id === lastAssignedId ? 'border-indigo-400 ring-2 ring-indigo-400/40' : over ? 'border-rose-500/60' : 'border-slate-800'}`}>
+                  <div className="absolute inset-0 flex flex-col-reverse">
+                    {s.tickets.map((t, i) => (
+                      <div
+                        key={`${t.ticketId}-${i}`}
+                        title={`${t.ticketId} · ${t.tierId} · ${t.effectiveWeight} pt`}
+                        style={{ height: `${(t.effectiveWeight / scale) * 100}%` }}
+                        className={`${t.color} flex items-center justify-center overflow-hidden border-t border-slate-950/70 text-[9px] leading-none text-white/90 transition-all duration-300`}
+                      >
+                        {t.tierId.replace('T-', '')}
+                      </div>
+                    ))}
+                  </div>
+                  <div className="pointer-events-none absolute inset-x-0 border-t border-dashed border-rose-400/70" style={{ bottom: `${(capacity / scale) * 100}%` }} />
+                  {offline && <div className="absolute inset-0 flex items-center justify-center"><IconUserOff size={20} stroke={1.5} className="text-slate-500" /></div>}
+                </div>
+                <button
+                  onClick={() => toggleStaffStatus(s.id)}
+                  title={offline ? 'Aktifkan staf' : 'Set offline (tiketnya kembali ke antrean)'}
+                  aria-label={`${offline ? 'Aktifkan' : 'Nonaktifkan'} ${s.name}`}
+                  className={`rounded-md border p-1 transition ${offline ? 'border-rose-500/40 text-rose-400 hover:bg-rose-500/10' : 'border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/10'}`}
+                >
+                  <IconPower size={14} stroke={2} />
+                </button>
+                <div className="w-full truncate text-center text-[10px] text-slate-400">{s.name} · {s.tickets.length}</div>
               </div>
             );
           })}

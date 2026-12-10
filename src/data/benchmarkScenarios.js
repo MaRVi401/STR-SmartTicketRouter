@@ -1,7 +1,9 @@
-import { TICKET_TIERS } from './ticketTiers';
+import { TICKET_TIERS, createTicket } from './ticketTiers';
 
-// Deterministic PRNG (Mulberry32) untuk menjaga validitas eksperimen BAB IV
-export function createSeededRandom(seed = 2305001) {
+export const DEFAULT_SEED = 2305001;
+
+// PRNG deterministik (Mulberry32) agar hasil eksperimen BAB IV dapat direproduksi
+export function createSeededRandom(seed = DEFAULT_SEED) {
   let a = seed >>> 0;
   return function () {
     a |= 0;
@@ -16,7 +18,7 @@ export const BENCHMARK_SCENARIOS = [
   {
     id: 'duet-anti-cherrypick',
     name: '1. Skenario Duet (K = 2 Staf)',
-    description: '20 tiket campuran Tipe 1–10 untuk menguji pencegahan cherry-picking pada 2 staf aktif.',
+    description: '20 tiket campuran T-01 s.d. T-10 untuk menguji pencegahan cherry-picking pada 2 staf aktif.',
     initialStaffCount: 2,
     ticketCount: 20,
     distribution: 'balanced',
@@ -34,19 +36,19 @@ export const BENCHMARK_SCENARIOS = [
   {
     id: 'dynamic-workforce',
     name: '3. Fluktuasi Staf Dinamis (K: 2 → 6 → 3)',
-    description: 'Jumlah staf bertambah di tiket ke-10 (jadi 6 staf) dan berkurang di tiket ke-25 (jadi 3 staf).',
+    description: 'Staf bertambah menjadi 6 pada tiket ke-10, lalu berkurang menjadi 3 pada tiket ke-25. Tiket milik staf yang keluar dikembalikan ke antrean dan didistribusikan ulang.',
     initialStaffCount: 2,
     ticketCount: 35,
     distribution: 'balanced',
     dynamicEvents: [
-      { atTicketIndex: 10, targetStaffCount: 6, label: '4 Staf Tambahan Login' },
-      { atTicketIndex: 25, targetStaffCount: 3, label: '3 Staf Shift Selesai (Offline)' },
+      { atTicketIndex: 10, targetStaffCount: 6, label: '4 staf tambahan login' },
+      { atTicketIndex: 25, targetStaffCount: 3, label: '3 staf selesai shift' },
     ],
   },
   {
     id: 'heavy-skewed',
     name: '4. Dominasi Tiket Rumit (Heavy-Skewed)',
-    description: '30 tiket dengan dominasi tingkat kerumitan Tinggi–Ekstrem (T-07 s.d. T-10) pada 5 staf.',
+    description: '30 tiket dengan dominasi kerumitan tinggi–ekstrem (T-07 s.d. T-10) pada 5 staf.',
     initialStaffCount: 5,
     ticketCount: 30,
     distribution: 'heavy',
@@ -54,7 +56,7 @@ export const BENCHMARK_SCENARIOS = [
   },
 ];
 
-export function generateTicketStream(count = 20, distribution = 'balanced', seed = 2305001) {
+export function generateTicketStream(count = 20, distribution = 'balanced', seed = DEFAULT_SEED) {
   const rng = createSeededRandom(seed);
   const tickets = [];
 
@@ -63,33 +65,15 @@ export function generateTicketStream(count = 20, distribution = 'balanced', seed
     const r = rng();
 
     if (distribution === 'heavy') {
-      // 70% probabilitas tiket T-07 s.d. T-10
-      tierIndex = r < 0.7 ? 6 + Math.floor(rng() * 4) : Math.floor(rng() * 6);
+      tierIndex = r < 0.7 ? 6 + Math.floor(rng() * 4) : Math.floor(rng() * 6); // 70% T-07..T-10
     } else if (distribution === 'light') {
-      // 70% probabilitas tiket T-01 s.d. T-04
-      tierIndex = r < 0.7 ? Math.floor(rng() * 4) : 4 + Math.floor(rng() * 6);
+      tierIndex = r < 0.7 ? Math.floor(rng() * 4) : 4 + Math.floor(rng() * 6); // 70% T-01..T-04
     } else {
-      // Distribusi merata T-01 s.d. T-10
-      tierIndex = Math.floor(rng() * TICKET_TIERS.length);
+      tierIndex = Math.floor(rng() * TICKET_TIERS.length); // merata T-01..T-10
     }
 
-    const tier = TICKET_TIERS[tierIndex];
-    const isUrgent = rng() < 0.2; // 20% tiket prioritas mendesak
-    const urgencyMultiplier = isUrgent ? 1.25 : 1.0;
-
-    tickets.push({
-      ticketId: `TCK-${String(i + 1).padStart(3, '0')}`,
-      tierId: tier.id,
-      level: tier.level,
-      tierName: tier.name,
-      category: tier.category,
-      baseWeight: tier.baseWeight,
-      effectiveWeight: Math.round(tier.baseWeight * urgencyMultiplier),
-      isUrgent,
-      estMinutes: tier.estMinutes,
-      color: tier.color,
-      badge: tier.badge,
-    });
+    const isUrgent = rng() < 0.2; // 20% tiket mendesak
+    tickets.push(createTicket(TICKET_TIERS[tierIndex], { ticketId: `TCK-${String(i + 1).padStart(3, '0')}`, isUrgent }));
   }
 
   return tickets;

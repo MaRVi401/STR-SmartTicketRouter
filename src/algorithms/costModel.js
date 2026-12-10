@@ -1,102 +1,92 @@
 export const DEFAULT_PARAMS = {
-  monotonyPenaltyAlpha: 35, // Penalti jika staf mendapat tipe tiket yang sama berulang
-  maxCapacity: 250,         // Batas maksimal beban aktif per staf
-  hybridWeightHeuristic: 0.6,
-  hybridWeightQL: 0.4,
+  monotonyPenaltyAlpha: 35, // α: penalti per tiket bertipe sama yang sudah dipegang staf
+  maxCapacity: 250, // C_max: batas beban aktif per staf (poin)
+  hybridWeightHeuristic: 0.6, // w1
+  hybridWeightQL: 0.4, // w2
 };
 
+const OVERLOAD_BLOCK_PENALTY = 1000; // melewati C_max padahal staf lain masih muat
+const OVERLOAD_SOFT_FACTOR = 3; // melewati C_max dan tidak ada alternatif
+const EXTREME_PENALTY = 250;
+const EXTREME_LEVEL = 9; // T-09 dan T-10
+
 /**
- * Menghitung biaya penugasan tiket ke staf tertentu sesuai PRD Bab 4.2:
- * Cost(j, t) = L_j + W_eff + P_monoton(j, T_i) + P_overload(j)
+ * Cost(j, t) = L_j + W_eff(t) + P_monoton + P_overload + P_extreme
  */
-export function calculateAssignmentCost(staff, ticket, allActiveStaff, params = DEFAULT_PARAMS) {
+export function calculateAssignmentCost(staff, ticket, activeStaff, params = DEFAULT_PARAMS) {
   const { monotonyPenaltyAlpha = 35, maxCapacity = 250 } = params;
 
-  // Hitung berapa kali staf ini sudah memegang tipe tiket yang sama (T-01 .. T-10)
   const sameTierCount = staff.tickets.filter((t) => t.tierId === ticket.tierId).length;
   const monotonyPenalty = monotonyPenaltyAlpha * sameTierCount;
 
-  // Cek apakah melebihi kapasitas maksimal (jika masih ada staf lain yang muat, beri penalti besar)
   const projectedLoad = staff.activeLoad + ticket.effectiveWeight;
-  const hasAvailableAlternative = allActiveStaff.some(
-    (s) => s.id !== staff.id && s.activeLoad + ticket.effectiveWeight <= maxCapacity
+  const hasAvailableAlternative = activeStaff.some(
+    (s) => s.id !== staff.id && s.activeLoad + ticket.effectiveWeight <= maxCapacity,
   );
 
   let overloadPenalty = 0;
   if (projectedLoad > maxCapacity) {
-    overloadPenalty = hasAvailableAlternative ? 1000 : (projectedLoad - maxCapacity) * 3;
+    overloadPenalty = hasAvailableAlternative ? OVERLOAD_BLOCK_PENALTY : (projectedLoad - maxCapacity) * OVERLOAD_SOFT_FACTOR;
   }
 
-  // Batasan khusus tiket T-09 & T-10 (maksimal 1 tiket ekstrem aktif jika ada staf lain yang belum pegang)
+  // Tiket T-09/T-10 tidak ditumpuk pada staf yang sudah memegang T-09/T-10,
+  // selama masih ada staf lain yang belum memegang tiket ekstrem.
   let extremePenalty = 0;
-  if (ticket.level >= 9 && sameTierCount >= 1) {
-    const othersWithoutExtreme = allActiveStaff.some(
-      (s) => s.id !== staff.id && !s.tickets.some((t) => t.level >= 9)
+  if (ticket.level >= EXTREME_LEVEL && staff.tickets.some((t) => t.level >= EXTREME_LEVEL)) {
+    const otherWithoutExtreme = activeStaff.some(
+      (s) => s.id !== staff.id && !s.tickets.some((t) => t.level >= EXTREME_LEVEL),
     );
-    if (othersWithoutExtreme) extremePenalty = 250;
+    if (otherWithoutExtreme) extremePenalty = EXTREME_PENALTY;
   }
 
-  const totalCost =
-    staff.activeLoad + ticket.effectiveWeight + monotonyPenalty + overloadPenalty + extremePenalty;
+  const totalCost = staff.activeLoad + ticket.effectiveWeight + monotonyPenalty + overloadPenalty + extremePenalty;
 
-  return {
-    totalCost,
-    projectedLoad,
-    monotonyPenalty,
-    overloadPenalty,
-    extremePenalty,
-    sameTierCount,
-  };
+  return { totalCost, projectedLoad, monotonyPenalty, overloadPenalty, extremePenalty, sameTierCount };
 }
 
 /**
- * Menghitung 4 Metrik Evaluasi BAB IV (PRD Bab 6)
+ * Mengurutkan kandidat dari skor terkecil. Jika skor sama, pilih staf yang bebannya lebih ringan
+ * (mencegah bias ke staf pertama pada kondisi seri).
  */
+export function rankCandidates(candidates) {
+  const rankings = [...candidates].sort(
+    (a, b) => a.score - b.score || a.staff.activeLoad - b.staff.activeLoad || a.staff.tickets.length - b.staff.tickets.length,
+  );
+  return { selected: rankings[0], rankings };
+}
+
+/** Empat metrik evaluasi BAB IV (hanya menghitung staf ACTIVE). */
 export function computeEvaluationMetrics(staffList, executionTimeMs = 0) {
   const activeStaff = staffList.filter((s) => s.status === 'ACTIVE');
   const K = activeStaff.length;
 
   if (K === 0) {
-    return {
-      stdDevLoad: 0,
-      jainsFairness: 1,
-      diversityEntropy: 0,
-      avgLoad: 0,
-      maxLoad: 0,
-      minLoad: 0,
-      executionTimeMs,
-    };
+    return { stdDevLoad: 0, jainsFairness: 1, diversityEntropy: 0, avgLoad: 0, maxLoad: 0, minLoad: 0, executionTimeMs };
   }
 
   const loads = activeStaff.map((s) => s.activeLoad);
   const sumLoad = loads.reduce((acc, v) => acc + v, 0);
   const avgLoad = sumLoad / K;
 
-  // 1. Standar Deviasi Beban Kerumitan (sigma_L) -> Mendekati 0 semakin merata
-  const variance = loads.reduce((acc, v) => acc + Math.pow(v - avgLoad, 2), 0) / K;
+  // 1. Standar deviasi beban: mendekati 0 = merata
+  const variance = loads.reduce((acc, v) => acc + (v - avgLoad) ** 2, 0) / K;
   const stdDevLoad = Math.sqrt(variance);
 
-  // 2. Jain's Fairness Index -> Mendekati 1.0 semakin adil
+  // 2. Jain's Fairness Index: mendekati 1 = adil
   const sumSqLoad = loads.reduce((acc, v) => acc + v * v, 0);
   const jainsFairness = sumSqLoad === 0 ? 1 : (sumLoad * sumLoad) / (K * sumSqLoad);
 
-  // 3. Rata-rata Shannon Entropy untuk Diversitas Tipe Tiket (T-01 .. T-10) per staf
+  // 3. Rata-rata Shannon Entropy tipe tiket per staf: makin besar = makin beragam
   let totalEntropy = 0;
   activeStaff.forEach((staff) => {
-    const totalTickets = staff.tickets.length;
-    if (totalTickets <= 1) return;
-
-    const freqMap = {};
-    staff.tickets.forEach((t) => {
-      freqMap[t.tierId] = (freqMap[t.tierId] || 0) + 1;
+    const total = staff.tickets.length;
+    if (total <= 1) return;
+    const freq = {};
+    staff.tickets.forEach((t) => { freq[t.tierId] = (freq[t.tierId] || 0) + 1; });
+    Object.values(freq).forEach((count) => {
+      const p = count / total;
+      totalEntropy -= p * Math.log2(p);
     });
-
-    let entropy = 0;
-    Object.values(freqMap).forEach((count) => {
-      const p = count / totalTickets;
-      entropy -= p * Math.log2(p);
-    });
-    totalEntropy += entropy;
   });
   const diversityEntropy = totalEntropy / K;
 

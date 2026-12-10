@@ -1,123 +1,90 @@
-import React, { useState } from 'react';
-import { X, BrainCircuit, Play } from 'lucide-react';
+import { useState } from 'react';
+import { IconBrain, IconPlayerPlay } from '@tabler/icons-react';
+import Modal from './Modal';
 
-export default function TrainingModal({ isOpen, onClose, onTrain, trainingHistory }) {
-  const [episodes, setEpisodes] = useState(300);
-  const [alpha, setAlpha] = useState(0.15);
-  const [gamma, setGamma] = useState(0.9);
-  const [epsilon, setEpsilon] = useState(0.2);
+const clamp = (v, min, max) => Math.min(max, Math.max(min, Number.isFinite(v) ? v : min));
 
-  if (!isOpen) return null;
+const FIELDS = [
+  { key: 'episodes', label: 'Jumlah episode', help: 'Banyaknya simulasi pelatihan (10–5000)', min: 10, max: 5000, step: 50 },
+  { key: 'alpha', label: 'Learning rate (α)', help: 'Seberapa cepat Q-Table diperbarui (0,01–1)', min: 0.01, max: 1, step: 0.05 },
+  { key: 'gamma', label: 'Discount factor (γ)', help: 'Bobot reward di masa depan (0,1–0,99)', min: 0.1, max: 0.99, step: 0.05 },
+  { key: 'epsilon', label: 'Exploration rate (ε)', help: 'Peluang memilih staf secara acak (0,05–0,8)', min: 0.05, max: 0.8, step: 0.05 },
+];
 
-  const handleStartTraining = () => {
-    onTrain({ episodes, alpha, gamma, epsilon, seed: 2305001 });
-  };
-
-  const maxReward =
-    trainingHistory.length > 0 ? Math.max(...trainingHistory.map((h) => h.avgReward), 1) : 100;
+function RewardChart({ history }) {
+  const W = 480, H = 140, P = 10;
+  const values = history.map((h) => h.avgReward);
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const span = max - min || 1;
+  const x = (i) => P + (history.length === 1 ? (W - 2 * P) / 2 : (i / (history.length - 1)) * (W - 2 * P));
+  const y = (v) => H - P - ((v - min) / span) * (H - 2 * P);
+  const points = history.map((h, i) => `${x(i).toFixed(1)},${y(h.avgReward).toFixed(1)}`).join(' ');
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-xl w-full p-6 space-y-5 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-          <div className="flex items-center gap-2">
-            <BrainCircuit className="w-5 h-5 text-amber-400" />
-            <h2 className="text-base font-bold text-white">
-              Pelatihan Agen Q-Learning (Skala Staf 1–10 & Tiket 10-Tier)
-            </h2>
-          </div>
-          <button onClick={onClose} className="text-slate-400 hover:text-white">
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        <div className="grid grid-cols-2 gap-4 text-xs">
-          <div>
-            <label className="block text-slate-400 mb-1">Jumlah Episodes</label>
-            <input
-              type="number"
-              min={50}
-              max={2000}
-              step={50}
-              value={episodes}
-              onChange={(e) => setEpisodes(Number(e.target.value))}
-              className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white"
-            />
-          </div>
-          <div>
-            <label className="block text-slate-400 mb-1">Learning Rate (α)</label>
-            <input
-              type="number"
-              min={0.01}
-              max={1}
-              step={0.05}
-              value={alpha}
-              onChange={(e) => setAlpha(Number(e.target.value))}
-              className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white"
-            />
-          </div>
-          <div>
-            <label className="block text-slate-400 mb-1">Discount Factor (γ)</label>
-            <input
-              type="number"
-              min={0.1}
-              max={0.99}
-              step={0.05}
-              value={gamma}
-              onChange={(e) => setGamma(Number(e.target.value))}
-              className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white"
-            />
-          </div>
-          <div>
-            <label className="block text-slate-400 mb-1">Exploration Rate (ε)</label>
-            <input
-              type="number"
-              min={0.05}
-              max={0.8}
-              step={0.05}
-              value={epsilon}
-              onChange={(e) => setEpsilon(Number(e.target.value))}
-              className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white"
-            />
-          </div>
-        </div>
-
-        <button
-          onClick={handleStartTraining}
-          className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold transition"
-        >
-          <Play className="w-4 h-4" />
-          Mulai Training Q-Table ({episodes} Episodes)
-        </button>
-
-        {/* Visualisasi Konvergensi Reward */}
-        <div className="bg-slate-950 border border-slate-800 rounded-xl p-4">
-          <div className="text-xs font-semibold text-slate-300 mb-3">
-            Kurva Konvergensi Rata-Rata Reward per Episode
-          </div>
-          {trainingHistory.length === 0 ? (
-            <div className="text-xs text-slate-500 text-center py-8">
-              Klik tombol di atas untuk melatih Q-Table dan melihat grafik konvergensi.
-            </div>
-          ) : (
-            <div className="flex items-end gap-1.5 h-32 pt-4">
-              {trainingHistory.map((item) => {
-                const heightPct = Math.max(10, Math.min(100, (item.avgReward / maxReward) * 100));
-                return (
-                  <div key={item.episode} className="flex-1 flex flex-col items-center gap-1">
-                    <div
-                      title={`Ep ${item.episode}: Reward ${item.avgReward}`}
-                      className="w-full bg-amber-500/80 hover:bg-amber-400 rounded-t transition-all"
-                      style={{ height: `${heightPct}%` }}
-                    />
-                    <span className="text-[9px] text-slate-500">{item.episode}</span>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      </div>
+    <div>
+      <div className="mb-1 flex justify-between text-[10px] tabular-nums text-slate-500"><span>maks {max}</span><span>min {min}</span></div>
+      <svg viewBox={`0 0 ${W} ${H}`} className="h-36 w-full text-amber-400" role="img" aria-label="Kurva konvergensi reward">
+        <polyline points={points} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+        {history.map((h, i) => (
+          <circle key={h.episode} cx={x(i)} cy={y(h.avgReward)} r="3" fill="currentColor">
+            <title>{`Episode ${h.episode}: reward ${h.avgReward}`}</title>
+          </circle>
+        ))}
+      </svg>
+      <div className="flex justify-between text-[10px] text-slate-500"><span>Episode {history[0].episode}</span><span>Episode {history[history.length - 1].episode}</span></div>
     </div>
+  );
+}
+
+export default function TrainingModal({ isOpen, onClose, onTrain, trainingHistory, qStatus }) {
+  const [config, setConfig] = useState({ episodes: 1500, alpha: 0.15, gamma: 0.3, epsilon: 0.3 });
+
+  const handleTrain = () => {
+    const safe = Object.fromEntries(FIELDS.map((f) => [f.key, clamp(config[f.key], f.min, f.max)]));
+    setConfig(safe);
+    onTrain({ ...safe, seed: 2305001 });
+  };
+
+  const first = trainingHistory[0]?.avgReward;
+  const last = trainingHistory[trainingHistory.length - 1]?.avgReward;
+
+  return (
+    <Modal isOpen={isOpen} onClose={onClose} icon={IconBrain} iconClass="text-amber-400" title="Pelatihan agen Q-Learning" subtitle="Staf acak 1–10 dan tiket acak T-01 s.d. T-10">
+      <div className={`rounded-lg border px-3 py-2 text-xs ${qStatus.isTrained ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300' : 'border-slate-700 bg-slate-800/50 text-slate-300'}`}>
+        {qStatus.isTrained
+          ? `Q-Table terlatih: ${qStatus.episodes} episode, ${qStatus.states} state. Kebijakan ini dipakai oleh Q-Learning dan Hybrid.`
+          : 'Belum dilatih: Q-Learning dan Hybrid memakai kebijakan default. Latih agen untuk hasil yang adaptif.'}
+      </div>
+
+      <div className="grid grid-cols-2 gap-4 text-xs">
+        {FIELDS.map((f) => (
+          <label key={f.key} className="block">
+            <span className="mb-1 block text-slate-300">{f.label}</span>
+            <input
+              type="number" min={f.min} max={f.max} step={f.step} value={config[f.key]}
+              onChange={(e) => setConfig({ ...config, [f.key]: Number(e.target.value) })}
+              className="w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-white"
+            />
+            <span className="mt-1 block text-[10px] text-slate-500">{f.help}</span>
+          </label>
+        ))}
+      </div>
+
+      <button onClick={handleTrain} className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-600 py-2.5 text-xs font-bold text-white transition hover:bg-amber-500">
+        <IconPlayerPlay size={16} stroke={1.75} />
+        {qStatus.isTrained ? 'Latih ulang' : 'Mulai pelatihan'} ({clamp(config.episodes, 10, 5000)} episode)
+      </button>
+
+      <div className="rounded-xl border border-slate-800 bg-slate-950 p-4">
+        <div className="mb-2 flex items-baseline justify-between gap-2">
+          <h3 className="text-xs font-semibold text-slate-300">Konvergensi rata-rata reward per episode</h3>
+          {first !== undefined && <span className="text-[11px] tabular-nums text-slate-400">{first} → <b className="text-amber-300">{last}</b></span>}
+        </div>
+        {trainingHistory.length === 0
+          ? <p className="py-8 text-center text-xs text-slate-500">Jalankan pelatihan untuk melihat grafik. Reward bernilai negatif itu normal (selisih keadilan dikurangi penalti); yang penting kurvanya naik lalu mendatar.</p>
+          : <RewardChart history={trainingHistory} />}
+      </div>
+    </Modal>
   );
 }

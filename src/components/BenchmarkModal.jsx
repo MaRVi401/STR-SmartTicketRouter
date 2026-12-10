@@ -1,41 +1,34 @@
-import React, { useEffect, useState } from 'react';
-import { X, Download, RefreshCw, Award } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { IconDownload, IconRefresh, IconTrophy } from '@tabler/icons-react';
+import Modal from './Modal';
 import { ALGOS, METRICS } from '../data/algorithms';
+import { DEFAULT_SEED } from '../data/benchmarkScenarios';
 
-const SEED = 2305001;
+const bestOf = (scenario, metric) => {
+  const values = ALGOS.map((a) => scenario.metricsByAlgo[a.id][metric.key]);
+  return metric.better === 'min' ? Math.min(...values) : Math.max(...values);
+};
 
-export default function BenchmarkModal({ isOpen, onClose, onRunBenchmark, benchmarkResults }) {
-  const [scIdx, setScIdx] = useState(0);
+export default function BenchmarkModal({ isOpen, onClose, onRunBenchmark, benchmarkResults, qStatus }) {
+  const [scenarioIdx, setScenarioIdx] = useState(0);
   const [metricKey, setMetricKey] = useState('stdDevLoad');
 
+  // Hitung otomatis saat dibuka, dan hitung ulang jika hasil lama dibatalkan (parameter/kebijakan Q berubah)
   useEffect(() => {
-    if (isOpen && benchmarkResults.length === 0) onRunBenchmark(SEED);
+    if (isOpen && benchmarkResults.length === 0) onRunBenchmark(DEFAULT_SEED);
   }, [isOpen, benchmarkResults.length, onRunBenchmark]);
 
-  if (!isOpen || benchmarkResults.length === 0) return null;
-
-  const sc = benchmarkResults[Math.min(scIdx, benchmarkResults.length - 1)];
+  const ready = benchmarkResults.length > 0;
+  const scenario = ready ? benchmarkResults[Math.min(scenarioIdx, benchmarkResults.length - 1)] : null;
   const metric = METRICS.find((m) => m.key === metricKey);
-  const bestOf = (scenario, m) => {
-    const vals = ALGOS.map((a) => scenario.metricsByAlgo[a.id][m.key]);
-    return m.better === 'min' ? Math.min(...vals) : Math.max(...vals);
-  };
-  // Ringkasan: jumlah skenario di mana tiap algoritma terbaik pada Jain's Fairness
-  const wins = Object.fromEntries(ALGOS.map((a) => [a.id, 0]));
-  benchmarkResults.forEach((s) => {
-    const best = bestOf(s, METRICS[1]);
-    ALGOS.forEach((a) => { if (s.metricsByAlgo[a.id].jainsFairness === best) wins[a.id] += 1; });
-  });
-  const chartVals = ALGOS.map((a) => sc.metricsByAlgo[a.id][metricKey]);
-  const chartMax = Math.max(...chartVals, 0.0001);
 
   const exportCSV = () => {
     const rows = [['Skenario', 'Jumlah_Tiket', 'Algoritma', 'StdDev_Beban', 'Jains_Fairness', 'Diversitas_Entropy', 'Waktu_ms']];
     benchmarkResults.forEach((s) => ALGOS.forEach((a) => {
       const m = s.metricsByAlgo[a.id];
-      rows.push([`"${s.scenarioName}"`, s.ticketCount, a.label, m.stdDevLoad, m.jainsFairness, m.diversityEntropy, m.executionTimeMs]);
+      rows.push([`"${s.scenarioName.replaceAll('"', '""')}"`, s.ticketCount, a.label, m.stdDevLoad, m.jainsFairness, m.diversityEntropy, m.executionTimeMs]);
     }));
-    const blob = new Blob([rows.map((r) => r.join(',')).join('\n')], { type: 'text/csv;charset=utf-8' });
+    const blob = new Blob(['\uFEFF' + rows.map((r) => r.join(',')).join('\n')], { type: 'text/csv;charset=utf-8' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
     link.download = 'benchmark_bab4_smart_ticket_router.csv';
@@ -43,70 +36,119 @@ export default function BenchmarkModal({ isOpen, onClose, onRunBenchmark, benchm
     URL.revokeObjectURL(link.href);
   };
 
+  const actions = (
+    <>
+      <button onClick={() => onRunBenchmark(DEFAULT_SEED)} className="flex items-center gap-1.5 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:bg-slate-700">
+        <IconRefresh size={15} stroke={1.75} /> Ulangi
+      </button>
+      <button onClick={exportCSV} disabled={!ready} className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-40">
+        <IconDownload size={15} stroke={1.75} /> Export CSV
+      </button>
+    </>
+  );
+
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-4xl max-h-[92vh] flex flex-col shadow-2xl">
-        <div className="flex items-center justify-between px-5 py-3 border-b border-slate-800">
-          <div className="flex items-center gap-2"><Award className="w-5 h-5 text-indigo-400" /><h2 className="text-sm font-bold text-white">Benchmark 4 algoritma <span className="font-normal text-slate-400">· seed {SEED}</span></h2></div>
-          <div className="flex items-center gap-2">
-            <button onClick={() => onRunBenchmark(SEED)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold"><RefreshCw className="w-3.5 h-3.5" /> Ulangi</button>
-            <button onClick={exportCSV} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold"><Download className="w-3.5 h-3.5" /> Export CSV</button>
-            <button onClick={onClose} className="text-slate-400 hover:text-white ml-1"><X className="w-5 h-5" /></button>
-          </div>
-        </div>
+    <Modal isOpen={isOpen} onClose={onClose} icon={IconTrophy} title="Benchmark 4 algoritma" subtitle={`Seed ${DEFAULT_SEED} · Q-Learning: ${qStatus.isTrained ? `terlatih (${qStatus.episodes} episode)` : 'kebijakan default'}`} maxWidth="max-w-4xl" actions={actions}>
+      {!ready ? <p className="py-10 text-center text-xs text-slate-500">Menghitung benchmark…</p> : (() => {
+        const chartValues = ALGOS.map((a) => scenario.metricsByAlgo[a.id][metricKey]);
+        const chartMax = Math.max(...chartValues, 0.0001);
 
-        <div className="p-5 overflow-y-auto space-y-4">
-          <div className="flex flex-wrap gap-2">
-            {benchmarkResults.map((s, i) => (
-              <button key={s.scenarioId} onClick={() => setScIdx(i)} className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${i === scIdx ? 'bg-indigo-600 border-indigo-500 text-white' : 'border-slate-700 text-slate-300 hover:bg-slate-800'}`}>{s.scenarioName.replace(/^\d+\.\s*/, '')}</button>
-            ))}
-          </div>
+        const wins = Object.fromEntries(ALGOS.map((a) => [a.id, Object.fromEntries(METRICS.map((m) => [m.key, 0]))]));
+        benchmarkResults.forEach((s) => METRICS.forEach((m) => {
+          const best = bestOf(s, m);
+          ALGOS.forEach((a) => { if (s.metricsByAlgo[a.id][m.key] === best) wins[a.id][m.key] += 1; });
+        }));
 
-          <div className="bg-slate-950 border border-slate-800 rounded-xl p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-              <div className="text-xs text-slate-400">{sc.ticketCount} tiket · <span className="text-slate-300">{metric.hint}</span></div>
-              <div className="flex gap-1">
-                {METRICS.map((m) => (
-                  <button key={m.key} onClick={() => setMetricKey(m.key)} className={`px-2.5 py-1 rounded-md text-[11px] font-semibold ${m.key === metricKey ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'}`}>{m.label}</button>
-                ))}
+        return (
+          <>
+            <div className="flex flex-wrap gap-2">
+              {benchmarkResults.map((s, i) => (
+                <button key={s.scenarioId} onClick={() => setScenarioIdx(i)} className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${i === scenarioIdx ? 'border-indigo-500 bg-indigo-600 text-white' : 'border-slate-700 text-slate-300 hover:bg-slate-800'}`}>
+                  {s.scenarioName.replace(/^\d+\.\s*/, '')}
+                </button>
+              ))}
+            </div>
+
+            <div className="rounded-lg border border-slate-700/60 bg-slate-800/40 px-4 py-3 text-xs leading-relaxed text-slate-300">
+              {scenario.description}
+              {scenario.dynamicEvents.length > 0 && (
+                <ul className="mt-1.5 list-disc pl-4 text-slate-400">
+                  {scenario.dynamicEvents.map((ev) => <li key={ev.atTicketIndex}>Tiket ke-{ev.atTicketIndex}: {ev.label} (K = {ev.targetStaffCount})</li>)}
+                </ul>
+              )}
+            </div>
+
+            <div className="rounded-xl border border-slate-800 bg-slate-950 p-4">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs text-slate-400">{scenario.ticketCount} tiket · <span className="text-slate-300">{metric.hint}</span></div>
+                <div className="flex flex-wrap gap-1">
+                  {METRICS.map((m) => (
+                    <button key={m.key} onClick={() => setMetricKey(m.key)} className={`rounded-md px-2.5 py-1 text-[11px] font-semibold ${m.key === metricKey ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'}`}>{m.label}</button>
+                  ))}
+                </div>
+              </div>
+              <div className="space-y-2">
+                {ALGOS.map((a, i) => {
+                  const value = chartValues[i];
+                  const isBest = value === bestOf(scenario, metric);
+                  return (
+                    <div key={a.id} className="flex items-center gap-3">
+                      <div className="w-24 text-xs text-slate-300">{a.label}</div>
+                      <div className="h-6 flex-1 overflow-hidden rounded bg-slate-900">
+                        <div className={`h-full transition-all ${a.bar} ${isBest ? '' : 'opacity-50'}`} style={{ width: `${Math.max(2, (value / chartMax) * 100)}%` }} />
+                      </div>
+                      <div className={`w-20 text-right font-mono text-xs tabular-nums ${isBest ? 'font-bold text-emerald-400' : 'text-slate-300'}`}>{value}{isBest ? ' ★' : ''}</div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
-            <div className="space-y-2">
-              {ALGOS.map((a, i) => {
-                const v = chartVals[i];
-                const isBest = v === bestOf(sc, metric);
-                return (
-                  <div key={a.id} className="flex items-center gap-3">
-                    <div className="w-24 text-xs text-slate-300">{a.label}</div>
-                    <div className="flex-1 h-6 bg-slate-900 rounded overflow-hidden"><div className={`h-full ${a.bar} ${isBest ? '' : 'opacity-50'} transition-all`} style={{ width: `${Math.max(2, (v / chartMax) * 100)}%` }} /></div>
-                    <div className={`w-20 text-right text-xs font-mono ${isBest ? 'text-emerald-400 font-bold' : 'text-slate-300'}`}>{v}{isBest ? ' ★' : ''}</div>
-                  </div>
-                );
-              })}
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-800 text-slate-400">
+                    <th className="px-3 py-2">Algoritma</th>
+                    {METRICS.map((m) => <th key={m.key} className="px-3 py-2">{m.label}</th>)}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/60">
+                  {ALGOS.map((a) => (
+                    <tr key={a.id}>
+                      <td className={`px-3 py-2 font-semibold ${a.text}`}>{a.label}</td>
+                      {METRICS.map((m) => {
+                        const v = scenario.metricsByAlgo[a.id][m.key];
+                        return <td key={m.key} className={`px-3 py-2 font-mono tabular-nums ${v === bestOf(scenario, m) ? 'font-bold text-emerald-400' : 'text-slate-300'}`}>{v}</td>;
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-          </div>
 
-          <table className="w-full text-xs text-left">
-            <thead><tr className="text-slate-400 border-b border-slate-800"><th className="py-2 px-3">Algoritma</th>{METRICS.map((m) => <th key={m.key} className="py-2 px-3">{m.label}</th>)}</tr></thead>
-            <tbody className="divide-y divide-slate-800/60">
-              {ALGOS.map((a) => (
-                <tr key={a.id}>
-                  <td className={`py-2 px-3 font-semibold ${a.text}`}>{a.label}</td>
-                  {METRICS.map((m) => {
-                    const v = sc.metricsByAlgo[a.id][m.key];
-                    return <td key={m.key} className={`py-2 px-3 font-mono ${v === bestOf(sc, m) ? 'text-emerald-400 font-bold' : 'text-slate-300'}`}>{v}</td>;
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-
-          <div className="text-xs text-slate-400 bg-slate-800/40 border border-slate-700/60 rounded-lg px-4 py-3">
-            <b className="text-slate-200">Ringkasan (Jain&apos;s Fairness terbaik dari {benchmarkResults.length} skenario):</b>{' '}
-            {ALGOS.map((a) => `${a.label} ${wins[a.id]}×`).join(' · ')} <span className="text-slate-500">— ★ hijau = nilai terbaik per metrik; seri dihitung untuk semua pemenang.</span>
-          </div>
-        </div>
-      </div>
-    </div>
+            <div className="overflow-x-auto rounded-lg border border-slate-700/60 bg-slate-800/40 px-4 py-3">
+              <div className="mb-2 text-xs font-semibold text-slate-200">Rekap: jumlah skenario terbaik dari {benchmarkResults.length} skenario</div>
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="text-slate-400">
+                    <th className="py-1 pr-3">Algoritma</th>
+                    {METRICS.map((m) => <th key={m.key} className="py-1 pr-3">{m.label}</th>)}
+                  </tr>
+                </thead>
+                <tbody>
+                  {ALGOS.map((a) => (
+                    <tr key={a.id}>
+                      <td className={`py-1 pr-3 font-semibold ${a.text}`}>{a.label}</td>
+                      {METRICS.map((m) => <td key={m.key} className="py-1 pr-3 tabular-nums text-slate-300">{wins[a.id][m.key]}×</td>)}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="mt-2 text-[10px] text-slate-500">★ hijau = nilai terbaik per metrik. Jika seri, semua algoritma yang seri dihitung menang.</p>
+            </div>
+          </>
+        );
+      })()}
+    </Modal>
   );
 }
