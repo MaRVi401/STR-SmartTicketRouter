@@ -41,23 +41,40 @@ const Collapsible = ({ icon: Icon, title, children }) => (
 );
 
 export default function Sidebar({
-  staffCount, updateDynamicStaffCount, queueCount, canDispatch,
-  dispatchNextTicket, dispatchAllTickets, resetSimulation, enqueueManualTicket,
+  staffCount, updateDynamicStaffCount, queueCount, hasStarted, canDispatch,
+  dispatchNextTicket, dispatchAllTickets, resetSimulation, syncInitialQueue, enqueueManualTicket,
   params, updateParams, isPlaying, setIsPlaying, speedMs, setSpeedMs,
 }) {
   const [tier, setTier] = useState('T-08');
   const [urgent, setUrgent] = useState(false);
   const [dist, setDist] = useState('balanced');
   const [count, setCount] = useState(16);
-  const [fixedSeed, setFixedSeed] = useState(false);
+  const [fixedSeed, setFixedSeed] = useState(true);
+
+  const resolveSeed = (useFixed) => (useFixed ? DEFAULT_SEED : Date.now());
+
+  const handleDistChange = (nextDist) => {
+    setDist(nextDist);
+    if (!hasStarted) syncInitialQueue(nextDist, count, resolveSeed(fixedSeed));
+  };
+
+  const handleCountChange = (nextCount) => {
+    setCount(nextCount);
+    if (!hasStarted) syncInitialQueue(dist, nextCount, resolveSeed(fixedSeed));
+  };
+
+  const handleSeedToggle = (nextFixed) => {
+    setFixedSeed(nextFixed);
+    if (!hasStarted) syncInitialQueue(dist, count, resolveSeed(nextFixed));
+  };
 
   return (
     <aside className="flex w-full shrink-0 flex-col gap-5 overflow-y-auto border-slate-800 bg-slate-900 p-4 lg:w-64 lg:border-r">
       <Section icon={IconUsers} title="Tim staf">
         <Slider
-          label="Staf aktif (K)" value={staffCount} min={MIN_STAFF} max={MAX_STAFF}
+          label="Jumlah staf (K)" value={staffCount} min={MIN_STAFF} max={MAX_STAFF}
           onChange={(e) => updateDynamicStaffCount(e.target.value)}
-          hint="Dapat diubah saat simulasi berjalan. Tiket staf yang dikurangi dikembalikan ke antrean."
+          hint="Dapat diubah kapan saja. Tiket milik staf yang dikurangi otomatis kembali ke antrean."
         />
       </Section>
 
@@ -83,18 +100,18 @@ export default function Sidebar({
       </Section>
 
       <Section icon={IconTicket} title="Antrean tiket">
-        <select value={dist} onChange={(e) => setDist(e.target.value)} aria-label="Skenario antrean" className={field}>
+        <select value={dist} onChange={(e) => handleDistChange(e.target.value)} aria-label="Skenario antrean" className={field}>
           <option value="balanced">Campuran (T-01 s.d. T-10)</option>
           <option value="heavy">Dominasi sulit (T-07 s.d. T-10)</option>
           <option value="light">Dominasi mudah (T-01 s.d. T-04)</option>
         </select>
-        <Slider label="Jumlah tiket" value={count} min={5} max={60} step={1} onChange={(e) => setCount(Number(e.target.value))} />
+        <Slider label="Jumlah tiket" value={count} min={5} max={60} step={1} onChange={(e) => handleCountChange(Number(e.target.value))} />
         <label className="flex cursor-pointer items-center gap-2 text-[11px] text-slate-300">
-          <input type="checkbox" checked={fixedSeed} onChange={(e) => setFixedSeed(e.target.checked)} className="accent-indigo-500" />
+          <input type="checkbox" checked={fixedSeed} onChange={(e) => handleSeedToggle(e.target.checked)} className="accent-indigo-500" />
           Seed tetap ({DEFAULT_SEED}) agar hasil bisa diulang
         </label>
         <button
-          onClick={() => resetSimulation(dist, count, fixedSeed ? DEFAULT_SEED : Date.now())}
+          onClick={() => resetSimulation(dist, count, resolveSeed(fixedSeed))}
           className={`${btn} w-full border border-rose-500/40 text-rose-300 hover:bg-rose-500/10`}
         >
           <IconRotate size={15} stroke={1.75} /> Reset &amp; buat antrean baru

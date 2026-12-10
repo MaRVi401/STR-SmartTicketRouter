@@ -27,7 +27,6 @@ export class QLearningTicketAgent {
     this.initDefaultPolicy();
   }
 
-  // Kebijakan awal sederhana sebelum pengguna menjalankan pelatihan
   initDefaultPolicy() {
     [
       ['H_LOW_NEW', 85], ['H_LOW_DUP', 45], ['H_MID_NEW', 35], ['H_HIGH_NEW', -40], ['H_HIGH_DUP', -90],
@@ -44,7 +43,7 @@ export class QLearningTicketAgent {
     return { isTrained: this.isTrained, states: this.qTable.size, episodes: this.episodesTrained };
   }
 
-  /** Melatih agen pada jumlah staf acak (1..10) dan tiket acak (T-01..T-10). */
+  /** Melatih agen pada K = 2..10 staf acak dan tiket acak (T-01 s.d. T-10). */
   train(config = {}, params) {
     const episodes = Math.round(clamp(config.episodes ?? 1500, 10, 5000));
     const alpha = clamp(config.alpha ?? 0.15, 0.01, 1);
@@ -59,7 +58,9 @@ export class QLearningTicketAgent {
     let windowCount = 0;
 
     for (let ep = 1; ep <= episodes; ep++) {
-      const staffPool = createStaffPool(1 + Math.floor(rng() * MAX_STAFF));
+      // Mulai dari K = 2 agar setiap keputusan memiliki komparasi keadilan antarstaf
+      const staffCount = 2 + Math.floor(rng() * (MAX_STAFF - 1));
+      const staffPool = createStaffPool(staffCount);
       const batchSize = 12 + Math.floor(rng() * 18);
       let episodeReward = 0;
 
@@ -68,7 +69,6 @@ export class QLearningTicketAgent {
         const ticket = createTicket(tier, { ticketId: `TRN-${step}` });
         const avgLoad = staffPool.reduce((s, st) => s + st.activeLoad, 0) / staffPool.length;
 
-        // Epsilon-greedy; saat nilai Q seri, pilih staf dengan beban terendah
         let chosenIdx = 0;
         if (rng() < epsilon) {
           chosenIdx = Math.floor(rng() * staffPool.length);
@@ -91,20 +91,20 @@ export class QLearningTicketAgent {
         chosen.activeLoad += ticket.effectiveWeight;
         chosen.tickets.push(ticket);
 
-        // Reward: perubahan keadilan beban (ΔJain) akibat pilihan ini, dikurangi penalti monoton dan overload.
-        // Memakai selisih (bukan nilai Jain absolut) agar tiap aksi mendapat sinyal yang berbeda.
         const fairnessAfter = computeEvaluationMetrics(staffPool).jainsFairness;
-        const reward = (fairnessAfter - fairnessBefore) * REWARD_FAIRNESS_SCALE - cost.monotonyPenalty * 0.8 - (cost.overloadPenalty > 0 ? 80 : 0);
+        const reward =
+          (fairnessAfter - fairnessBefore) * REWARD_FAIRNESS_SCALE -
+          cost.monotonyPenalty * 0.8 -
+          (cost.overloadPenalty > 0 ? 80 : 0) -
+          (cost.extremePenalty > 0 ? 40 : 0);
         episodeReward += reward;
 
-        // Bellman update
         const oldQ = this.getQValue(stateKey);
         const nextAvg = staffPool.reduce((s, st) => s + st.activeLoad, 0) / staffPool.length;
         const maxNextQ = Math.max(...staffPool.map((st) => this.getQValue(buildStateKey(st, ticket, nextAvg))));
         this.qTable.set(stateKey, oldQ + alpha * (reward + gamma * maxNextQ - oldQ));
       }
 
-      // Kurva = rata-rata reward per jendela episode (lebih stabil daripada satu episode acak)
       windowSum += episodeReward / batchSize;
       windowCount += 1;
       if (ep % sampleEvery === 0 || ep === episodes) {
@@ -134,8 +134,10 @@ export function selectStaffQLearning(ticket, staffList, params, agent = sharedQL
       const stateKey = buildStateKey(staff, ticket, avgTeamLoad);
       const qValue = agent.getQValue(stateKey);
       const breakdown = calculateAssignmentCost(staff, ticket, activeStaff, params);
-      // Q tertinggi = terbaik, dikonversi ke skor minimasi agar seragam dengan algoritma lain
-      const score = -qValue + (breakdown.overloadPenalty > 0 ? 500 : 0);
+      const score =
+        -qValue +
+        (breakdown.overloadPenalty > 0 ? 500 : 0) +
+        (breakdown.extremePenalty > 0 ? 150 : 0);
       return {
         staff,
         score,

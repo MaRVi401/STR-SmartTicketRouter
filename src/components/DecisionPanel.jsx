@@ -13,7 +13,7 @@ export default function DecisionPanel({ lastDecision, routingLogs, selectedAlgor
   const ranks = lastDecision?.rankings ?? [];
   const best = ranks[0]?.score ?? 0;
   const worst = ranks.length ? ranks[ranks.length - 1].score : 0;
-  const span = Math.max(1, worst - best);
+  const span = worst - best;
 
   const tabClass = (id) => `flex flex-1 items-center justify-center gap-1.5 border-b-2 py-2.5 text-xs font-semibold transition ${tab === id ? 'border-indigo-500 text-white' : 'border-transparent text-slate-400 hover:text-slate-200'}`;
 
@@ -37,7 +37,7 @@ export default function DecisionPanel({ lastDecision, routingLogs, selectedAlgor
         {tab === 'decision' ? (
           !lastDecision ? (
             <p className="text-xs leading-relaxed text-slate-500">
-              Tekan <b className="text-slate-300">Putar animasi</b> atau <b className="text-slate-300">Satu tiket</b>. Di sini akan muncul alasan setiap tiket dialokasikan: skor setiap staf aktif, dan <b className="text-slate-300">skor terkecil</b> yang dipilih.
+              Tekan <b className="text-slate-300">Putar animasi</b> atau <b className="text-slate-300">Satu tiket</b> untuk melihat perbandingan skor kandidat dan alasan pemilihan staf dengan biaya terkecil.
             </p>
           ) : (
             <div className="space-y-3">
@@ -47,30 +47,33 @@ export default function DecisionPanel({ lastDecision, routingLogs, selectedAlgor
                 {lastDecision.ticket.isUrgent && <IconFlame size={12} stroke={2} className="ml-1 inline text-rose-400" />}
                 {' '}dialokasikan ke <b className="text-emerald-300">{lastDecision.selected.staff.name}</b> oleh <b className="text-indigo-300">{lastDecision.algorithm}</b>.
               </div>
-              <p className="text-[10px] text-slate-500">Bar lebih panjang = skor lebih baik (lebih kecil). Beban ditampilkan sebelum tiket ini masuk.</p>
+              <p className="text-[10px] text-slate-500">Bar lebih panjang = skor lebih baik (lebih kecil). Beban dicatat sebelum tiket masuk.</p>
               <div className="space-y-2">
-                {ranks.map((r, i) => (
-                  <div key={r.staff.id} title={r.reason} className={`rounded-lg border px-3 py-2 ${i === 0 ? 'border-emerald-500/50 bg-emerald-500/10' : 'border-slate-700/60 bg-slate-800/40'}`}>
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="flex items-center gap-1.5 font-semibold text-slate-100">
-                        {i === 0 && <IconCircleCheck size={14} stroke={2} className="text-emerald-400" />}{r.staff.name}
-                      </span>
-                      <span className="font-mono tabular-nums text-slate-300">{r.score.toFixed(1)}</span>
+                {ranks.map((r, i) => {
+                  const widthPct = span === 0 ? 100 : 100 - ((r.score - best) / span) * 75;
+                  return (
+                    <div key={r.staff.id} title={r.reason} className={`rounded-lg border px-3 py-2 ${i === 0 ? 'border-emerald-500/50 bg-emerald-500/10' : 'border-slate-700/60 bg-slate-800/40'}`}>
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="flex items-center gap-1.5 font-semibold text-slate-100">
+                          {i === 0 && <IconCircleCheck size={14} stroke={2} className="text-emerald-400" />}{r.staff.name}
+                        </span>
+                        <span className="font-mono tabular-nums text-slate-300">{r.score.toFixed(1)}</span>
+                      </div>
+                      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-800">
+                        <div className={`h-full transition-all ${i === 0 ? 'bg-emerald-500' : 'bg-slate-500'}`} style={{ width: `${widthPct}%` }} />
+                      </div>
+                      <div className="mt-1.5 flex flex-wrap gap-1">
+                        <Chip>beban {r.staff.activeLoad}</Chip>
+                        <Chip>g {r.gScore.toFixed(0)}</Chip>
+                        {r.hScore > 0 && <Chip>h {r.hScore.toFixed(0)}</Chip>}
+                        {r.qScore !== 0 && <Chip tone="text-amber-300">Q {r.qScore.toFixed(0)}</Chip>}
+                        {r.breakdown.monotonyPenalty > 0 && <Chip tone="text-orange-300">monoton +{r.breakdown.monotonyPenalty}</Chip>}
+                        {r.breakdown.overloadPenalty > 0 && <Chip tone="text-rose-300">overload +{r.breakdown.overloadPenalty}</Chip>}
+                        {r.breakdown.extremePenalty > 0 && <Chip tone="text-rose-300">ekstrem +{r.breakdown.extremePenalty}</Chip>}
+                      </div>
                     </div>
-                    <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-800">
-                      <div className={`h-full ${i === 0 ? 'bg-emerald-500' : 'bg-slate-500'}`} style={{ width: `${100 - ((r.score - best) / span) * 80}%` }} />
-                    </div>
-                    <div className="mt-1.5 flex flex-wrap gap-1">
-                      <Chip>beban {r.staff.activeLoad}</Chip>
-                      <Chip>g {r.gScore.toFixed(0)}</Chip>
-                      {r.hScore > 0 && <Chip>h {r.hScore.toFixed(0)}</Chip>}
-                      {r.qScore !== 0 && <Chip tone="text-amber-300">Q {r.qScore.toFixed(0)}</Chip>}
-                      {r.breakdown.monotonyPenalty > 0 && <Chip tone="text-orange-300">monoton +{r.breakdown.monotonyPenalty}</Chip>}
-                      {r.breakdown.overloadPenalty > 0 && <Chip tone="text-rose-300">overload +{r.breakdown.overloadPenalty}</Chip>}
-                      {r.breakdown.extremePenalty > 0 && <Chip tone="text-rose-300">ekstrem +{r.breakdown.extremePenalty}</Chip>}
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )

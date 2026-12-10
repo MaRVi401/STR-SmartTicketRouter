@@ -30,10 +30,12 @@ export default function App() {
           staffCount={r.staffCount}
           updateDynamicStaffCount={r.updateDynamicStaffCount}
           queueCount={r.ticketQueue.length}
+          hasStarted={r.routingLogs.length > 0}
           canDispatch={r.canDispatch}
           dispatchNextTicket={r.dispatchNextTicket}
           dispatchAllTickets={r.dispatchAllTickets}
           resetSimulation={r.resetSimulation}
+          syncInitialQueue={r.syncInitialQueue}
           enqueueManualTicket={r.enqueueManualTicket}
           params={r.params}
           updateParams={r.updateParams}

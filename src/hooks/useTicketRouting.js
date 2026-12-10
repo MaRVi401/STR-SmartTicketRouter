@@ -30,19 +30,27 @@ export function useTicketRouting() {
   const [benchmarkResults, setBenchmarkResults] = useState([]);
   const [trainingHistory, setTrainingHistory] = useState(sharedQLAgent.trainingHistory);
   const [qStatus, setQStatus] = useState(() => sharedQLAgent.getStatus());
-  const [playRequested, setIsPlaying] = useState(false);
+  const [isPlaying, setIsPlaying] = useState(false);
   const [speedMs, setSpeedMs] = useState(600);
   const manualSeq = useRef(0);
+  const lastDispatchedIdRef = useRef(null);
 
-  // Metrik selalu diturunkan dari kondisi staf, sehingga tidak pernah tidak sinkron
   const metrics = useMemo(() => computeEvaluationMetrics(staffList, decisionTimeMs), [staffList, decisionTimeMs]);
   const hasActiveStaff = staffList.some((s) => s.status === 'ACTIVE');
   const canDispatch = ticketQueue.length > 0 && hasActiveStaff;
-  // Animasi otomatis berhenti bila antrean habis atau semua staf offline
-  const isPlaying = playRequested && canDispatch;
+
+  // Pastikan state play langsung berhenti permanen jika antrean habis atau seluruh staf offline
+  useEffect(() => {
+    if (isPlaying && !canDispatch) {
+      setIsPlaying(false);
+    }
+  }, [isPlaying, canDispatch]);
 
   const returnToQueue = useCallback((tickets) => {
-    if (tickets.length > 0) setTicketQueue((q) => [...tickets, ...q]);
+    if (tickets.length > 0) {
+      lastDispatchedIdRef.current = null;
+      setTicketQueue((q) => [...tickets, ...q]);
+    }
   }, []);
 
   const updateDynamicStaffCount = useCallback((value) => {
@@ -74,8 +82,11 @@ export function useTicketRouting() {
   const dispatchNextTicket = useCallback(() => {
     if (!canDispatch) return;
     const [ticket, ...rest] = ticketQueue;
-    const runner = getRunner(selectedAlgorithm);
+    // Cegah double-dispatch tiket yang sama akibat klik ganda dalam satu siklus render
+    if (!ticket || lastDispatchedIdRef.current === ticket.ticketId) return;
+    lastDispatchedIdRef.current = ticket.ticketId;
 
+    const runner = getRunner(selectedAlgorithm);
     const t0 = performance.now();
     const result = runner.fn(ticket, staffList, params);
     const elapsed = performance.now() - t0;
@@ -107,23 +118,24 @@ export function useTicketRouting() {
     const elapsed = performance.now() - t0;
     if (logs.length === 0) return;
 
+    lastDispatchedIdRef.current = null;
     setStaffList(working);
     setTicketQueue([]);
     setIsPlaying(false);
     setLastDecision(latest);
-    setDecisionTimeMs(elapsed / logs.length); // rata-rata per keputusan
+    setDecisionTimeMs(elapsed / logs.length);
     setRoutingLogs((prev) => [...logs, ...prev].slice(0, LOG_LIMIT));
   }, [canDispatch, ticketQueue, staffList, params, selectedAlgorithm]);
 
-  // Animasi: kirim 1 tiket tiap speedMs
   useEffect(() => {
-    if (!isPlaying) return undefined;
+    if (!isPlaying || !canDispatch) return undefined;
     const id = setTimeout(dispatchNextTicket, speedMs);
     return () => clearTimeout(id);
-  }, [isPlaying, speedMs, dispatchNextTicket]);
+  }, [isPlaying, canDispatch, speedMs, dispatchNextTicket]);
 
   const resetSimulation = useCallback((distribution = 'balanced', count = INITIAL_TICKETS, seed = Date.now()) => {
     setIsPlaying(false);
+    lastDispatchedIdRef.current = null;
     setStaffList(createStaffPool(staffList.length));
     setTicketQueue(generateTicketStream(count, distribution, seed));
     setRoutingLogs([]);
@@ -131,7 +143,13 @@ export function useTicketRouting() {
     setDecisionTimeMs(0);
   }, [staffList.length]);
 
-  // Parameter berubah -> hasil benchmark lama tidak berlaku lagi
+  // Perbarui antrean langsung jika simulasi belum dimulai (belum ada tiket diproses)
+  const syncInitialQueue = useCallback((distribution, count, seed) => {
+    if (routingLogs.length > 0) return;
+    lastDispatchedIdRef.current = null;
+    setTicketQueue(generateTicketStream(count, distribution, seed));
+  }, [routingLogs.length]);
+
   const updateParams = useCallback((patch) => {
     setParams((prev) => ({ ...prev, ...patch }));
     setBenchmarkResults([]);
@@ -141,7 +159,7 @@ export function useTicketRouting() {
     const history = sharedQLAgent.train(trainConfig, params);
     setTrainingHistory([...history]);
     setQStatus(sharedQLAgent.getStatus());
-    setBenchmarkResults([]); // kebijakan Q berubah -> benchmark harus dihitung ulang
+    setBenchmarkResults([]);
     return history;
   }, [params]);
 
@@ -154,7 +172,7 @@ export function useTicketRouting() {
   return {
     selectedAlgorithm, setSelectedAlgorithm,
     staffList, staffCount: staffList.length, hasActiveStaff, updateDynamicStaffCount, toggleStaffStatus,
-    ticketQueue, canDispatch, enqueueManualTicket, dispatchNextTicket, dispatchAllTickets, resetSimulation,
+    ticketQueue, canDispatch, enqueueManualTicket, dispatchNextTicket, dispatchAllTickets, resetSimulation, syncInitialQueue,
     routingLogs, lastDecision, metrics,
     params, updateParams,
     isPlaying, setIsPlaying, speedMs, setSpeedMs,
