@@ -55,7 +55,6 @@ export default function App() {
             lastAssignedId={r.lastDecision?.selected?.staff?.id}
             capacity={r.params.maxCapacity}
             hasActiveStaff={r.hasActiveStaff}
-            hasStarted={r.routingLogs.length > 0}
           />
         </main>
 
