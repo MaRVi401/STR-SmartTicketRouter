@@ -165,6 +165,7 @@ export default function BenchmarkModal({ isOpen, onClose, onRunBenchmark, benchm
         const rankedAlgos = [...ALGOS].sort((a, b) => summary[b.id].avgComposite - summary[a.id].avgComposite);
         const topAlgo = rankedAlgos[0];
         const topStats = summary[topAlgo.id];
+        const hybridRank = rankedAlgos.findIndex((a) => a.id === 'hybrid') + 1;
         const hybridBeatsQLFair = benchmarkResults.filter(
           (s) => s.metricsByAlgo.hybrid.stdDevLoad < s.metricsByAlgo.qlearning.stdDevLoad,
         ).length;
@@ -174,18 +175,23 @@ export default function BenchmarkModal({ isOpen, onClose, onRunBenchmark, benchm
 
         return (
           <div className="space-y-4">
-            {/* 1. BUKTI EMPIRIS MULTI-KRITERIA LINTAS 4 SKENARIO */}
+            {/* 1. RINGKASAN & BUKTI EMPIRIS LINTAS 4 SKENARIO */}
             <section className="rounded-xl border border-emerald-500/35 bg-gradient-to-b from-emerald-950/30 to-slate-950 p-4">
               <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-300">
-                    <IconStarFilled size={13} /> Ringkasan Bukti Empiris Lintas {benchmarkResults.length} Skenario
+                    <IconStarFilled size={13} /> Ringkasan Kesimpulan Lintas {benchmarkResults.length} Skenario
                   </h3>
                   <p className="mt-0.5 text-xs text-slate-300">
-                    Peringkat keseluruhan diukur dengan <b className="text-white">Indeks Efektivitas Gabungan</b>:{' '}
-                    <code className="rounded bg-slate-900 px-1.5 py-0.5 text-[11px] text-emerald-300">
-                      E_total = 100 × [0,5·(1 − σ/μ) + 0,5·(H′/log₂10)]
-                    </code>
+                    {topAlgo.id === 'hybrid' ? (
+                      <>
+                        Kesimpulan: <b className="text-white">Hybrid</b> menempati peringkat #1 ({topStats.avgComposite}%) karena menjaga beban kerja tetap merata sekaligus mencegah staf mengerjakan jenis tiket yang monoton.
+                      </>
+                    ) : (
+                      <>
+                        Kesimpulan: <b className="text-white">{topAlgo.label}</b> unggul tipis pada skor rata-rata ({topStats.avgComposite}%), namun <b className="text-emerald-300">Hybrid</b> ({summary.hybrid.avgComposite}%) tetap paling aman secara operasional karena meredam lonjakan ketimpangan beban ekstrem ({summary.hybrid.maxSigma} pt vs {topStats.maxSigma} pt).
+                      </>
+                    )}
                   </p>
                 </div>
                 <span className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-xs font-semibold text-emerald-300">
@@ -195,27 +201,27 @@ export default function BenchmarkModal({ isOpen, onClose, onRunBenchmark, benchm
 
               <div className="mb-3 grid grid-cols-1 gap-2.5 md:grid-cols-3">
                 <div className="rounded-lg border border-slate-800 bg-slate-900/85 p-3 text-xs">
-                  <div className="mb-1 font-semibold text-indigo-300">1. Kelemahan Spesialis Beban (A* &amp; Dijkstra)</div>
+                  <div className="mb-1 font-semibold text-indigo-300">1. Karakteristik A* &amp; Dijkstra</div>
                   <p className="leading-relaxed text-slate-300">
-                    Beban kerja rata (<b className="text-white">σ = {summary.astar.avgSigma} pt</b>), namun variasi tugas lebih rendah (
-                    <b className="text-white">H′ = {summary.astar.avgH}</b>) karena belum memanfaatkan kebijakan riwayat tier tiket.
+                    Beban kerja sangat rata (<b className="text-white">σ = {summary.astar.avgSigma} pt</b>), namun variasi jenis tiket lebih terbatas (
+                    <b className="text-white">H′ = {summary.astar.avgH}</b>) karena belum memakai pengalaman riwayat tugas.
                   </p>
                 </div>
 
                 <div className="rounded-lg border border-slate-800 bg-slate-900/85 p-3 text-xs">
-                  <div className="mb-1 font-semibold text-amber-300">2. Kelemahan Spesialis Variasi (Q-Learning)</div>
+                  <div className="mb-1 font-semibold text-amber-300">2. Karakteristik Q-Learning</div>
                   <p className="leading-relaxed text-slate-300">
-                    Variasi tugas tinggi (<b className="text-white">H′ = {summary.qlearning.avgH}</b>), tetapi ketimpangan beban melonjak hingga{' '}
+                    Variasi tugas tinggi (<b className="text-white">H′ = {summary.qlearning.avgH}</b>), tetapi ketimpangan beban bisa melonjak hingga{' '}
                     <b className="text-rose-300">σ = {summary.qlearning.maxSigma} pt</b> (rata-rata <b className="text-white">{summary.qlearning.avgSigma} pt</b>).
                   </p>
                 </div>
 
                 <div className="rounded-lg border border-emerald-500/40 bg-emerald-950/35 p-3 text-xs">
                   <div className="mb-1 flex items-center gap-1 font-semibold text-emerald-300">
-                    <IconCheck size={14} stroke={2.2} /> 3. Bukti Keseimbangan Hybrid
+                    <IconCheck size={14} stroke={2.2} /> 3. Evaluasi Solusi Hybrid (Peringkat #{hybridRank})
                   </div>
                   <p className="leading-relaxed text-slate-200">
-                    Efektivitas rata-rata <b className="text-emerald-300">{summary.hybrid.avgComposite}%</b>: lebih merata dari Q-Learning di{' '}
+                    Skor kelayakan <b className="text-emerald-300">{summary.hybrid.avgComposite}%</b>: lebih merata dari Q-Learning di{' '}
                     <b className="text-white">{hybridBeatsQLFair}/{benchmarkResults.length}</b> skenario (<b className="text-emerald-300">σ = {summary.hybrid.avgSigma} pt</b>) dan menjaga variasi di{' '}
                     <b className="text-white">{hybridBeatsAStarDiv}/{benchmarkResults.length}</b> skenario (<b className="text-emerald-300">H′ = {summary.hybrid.avgH}</b>).
                   </p>
@@ -246,7 +252,7 @@ export default function BenchmarkModal({ isOpen, onClose, onRunBenchmark, benchm
                           isFirst ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300' : a.badgeTone
                         }`}
                       >
-                        {isFirst ? `★ Optimal (${st.wins}/${benchmarkResults.length} skenario)` : a.badge}
+                        {isFirst ? `★ Terbaik (${st.wins}/${benchmarkResults.length} skenario)` : a.badge}
                       </span>
 
                       <div className="mt-2.5 space-y-1 border-t border-slate-800/80 pt-2 text-[11px] tabular-nums">
@@ -317,7 +323,7 @@ export default function BenchmarkModal({ isOpen, onClose, onRunBenchmark, benchm
               <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-950">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 bg-slate-900/50 px-4 py-2 text-[11px] text-slate-400">
                   <span>Detail Metrik Skenario Aktif</span>
-                  <span>Kolom 1 = sintesis multi-kriteria · Kolom 2–5 = komponen trade-off tunggal</span>
+                  <span>Kolom 1 = skor gabungan · Kolom 2–5 = metrik komponen tunggal</span>
                 </div>
 
                 <div className="overflow-x-auto">

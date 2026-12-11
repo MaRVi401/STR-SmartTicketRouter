@@ -136,6 +136,11 @@ export function selectStaffQLearning(ticket, staffList, params, agent = sharedQL
         -qValue +
         (breakdown.overloadPenalty > 0 ? 500 : 0) +
         (breakdown.extremePenalty > 0 ? 150 : 0);
+      const noveltyText =
+        breakdown.duplicateCount === 0
+          ? `belum pernah mengerjakan tier ${ticket.tierId}`
+          : `sudah memiliki ${breakdown.duplicateCount} tiket ${ticket.tierId}`;
+
       return {
         staff,
         score,
@@ -144,6 +149,7 @@ export function selectStaffQLearning(ticket, staffList, params, agent = sharedQL
         qScore: qValue,
         qMode: 'value',
         breakdown,
+        plainReason: `Agen Q-Learning memberi nilai kecocokan tertinggi (Q = ${qValue.toFixed(1)}) karena ${staff.name} ${noveltyText} dan berada pada kondisi beban ${stateKey.split('_')[1]}.`,
         reason: `Q-Learning Q(${stateKey})=${qValue.toFixed(1)}`,
       };
     }),

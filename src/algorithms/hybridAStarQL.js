@@ -1,7 +1,8 @@
 import { DEFAULT_PARAMS, calculateAssignmentCost, rankCandidates } from './costModel';
 import { buildStateKey, sharedQLAgent } from './qLearning';
 
-const Q_ADVANTAGE_SCALE = 1.6; // Menyelaraskan satuan ΔQ agar sebanding dengan skala poin beban kerja
+const Q_ADVANTAGE_SCALE = 14; // Penyesuaian tambahan berbasis kebijakan RL (pt) di atas g(n)
+const Q_NORM_DIVISOR = 20; // Skala karakteristik selisih nilai Q antarstate
 
 export function selectStaffHybrid(ticket, staffList, params = DEFAULT_PARAMS, agent = sharedQLAgent) {
   const activeStaff = staffList.filter((s) => s.status === 'ACTIVE');
@@ -19,9 +20,13 @@ export function selectStaffHybrid(ticket, staffList, params = DEFAULT_PARAMS, ag
     const breakdown = calculateAssignmentCost(staff, ticket, params);
     const projectedLoad = breakdown.projectedLoad ?? staff.activeLoad + ticket.effectiveWeight;
 
+    // Mempertahankan biaya dasar g(n) penuh agar duplikat ke-2/ke-3 tetap dicegah saat semua kandidat berstatus DUP
+    const gScore = breakdown.totalCost;
+
+    // Heuristik dispersi beban untuk menjaga pemerataan pada tim kecil maupun besar (K = 2..10)
     const excessOverIdeal = Math.max(0, projectedLoad - idealProjectedLoad);
     const dispersionGap = projectedLoad - minProjectedLoad;
-    const hScore = 1.45 * excessOverIdeal + 0.55 * dispersionGap;
+    const hScore = 1.5 * excessOverIdeal + 0.55 * dispersionGap;
 
     const stateKey = buildStateKey(staff, ticket, avgTeamLoad);
     const qValue = agent.getQValue(stateKey);
@@ -29,7 +34,7 @@ export function selectStaffHybrid(ticket, staffList, params = DEFAULT_PARAMS, ag
     return {
       staff,
       breakdown,
-      gScore: breakdown.totalCost,
+      gScore,
       hScore,
       qValue,
       stateKey,
@@ -41,9 +46,20 @@ export function selectStaffHybrid(ticket, staffList, params = DEFAULT_PARAMS, ag
   return rankCandidates(
     rawCandidates.map((c) => {
       const qAdvantage = c.qValue - meanQ;
+      const normalizedAdvantage = Math.tanh(qAdvantage / Q_NORM_DIVISOR);
       const weightedH = w1 * c.hScore;
-      const weightedQ = w2 * (qAdvantage * Q_ADVANTAGE_SCALE);
+      const weightedQ = w2 * (normalizedAdvantage * Q_ADVANTAGE_SCALE);
       const score = c.gScore + weightedH - weightedQ;
+
+      const loadStatus =
+        c.breakdown.projectedLoad <= idealProjectedLoad
+          ? `beban kerjanya tetap terjaga merata (${c.staff.activeLoad} → ${c.breakdown.projectedLoad} pt)`
+          : `selisih bebannya paling terkendali (${c.staff.activeLoad} → ${c.breakdown.projectedLoad} pt)`;
+      const varietyStatus =
+        c.breakdown.duplicateCount === 0
+          ? `belum pernah memegang tiket ${ticket.tierId} sehingga variasi tugas tetap tinggi`
+          : `memiliki nilai kebijakan RL yang lebih baik dibanding kandidat lain`;
+
       return {
         staff: c.staff,
         score,
@@ -52,7 +68,8 @@ export function selectStaffHybrid(ticket, staffList, params = DEFAULT_PARAMS, ag
         qScore: weightedQ,
         qMode: 'advantage',
         breakdown: c.breakdown,
-        reason: `Hybrid g=${c.gScore.toFixed(0)} + w₁·h=${weightedH.toFixed(1)} − w₂·ΔQ=${weightedQ.toFixed(1)} (${c.stateKey})`,
+        plainReason: `${c.staff.name} dipilih karena ${loadStatus}, serta ${varietyStatus}.`,
+        reason: `Hybrid g=${c.gScore.toFixed(0)} + w₁·h=${weightedH.toFixed(1)} − w₂·ΔQ_norm=${weightedQ.toFixed(1)} (${c.stateKey})`,
       };
     }),
   );

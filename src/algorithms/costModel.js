@@ -26,6 +26,7 @@ export function calculateAssignmentCost(staff, ticket, params = DEFAULT_PARAMS) 
   return {
     projectedLoad,
     baseCost: projectedLoad,
+    duplicateCount,
     monotonyPenalty,
     overloadPenalty,
     extremePenalty,

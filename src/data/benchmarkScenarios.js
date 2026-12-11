@@ -18,7 +18,7 @@ export const BENCHMARK_SCENARIOS = [
   {
     id: 'duet-anti-cherrypick',
     name: '1. Skenario Duet (K = 2 Staf)',
-    description: '20 tiket campuran T-01 s.d. T-10 untuk menguji pencegahan cherry-picking pada 2 staf aktif.',
+    description: '20 tiket campuran T-01 s.d. T-10 untuk menguji pencegahan pilih-pilih tiket (cherry-picking) pada 2 staf aktif.',
     initialStaffCount: 2,
     ticketCount: 20,
     distribution: 'balanced',
@@ -26,8 +26,8 @@ export const BENCHMARK_SCENARIOS = [
   },
   {
     id: 'full-team-burst',
-    name: '2. Tim Penuh Burst Traffic (K = 10 Staf)',
-    description: '60 tiket masuk beruntun pada 10 staf aktif untuk menguji skalabilitas komputasi.',
+    name: '2. Tim Penuh Lonjakan Tiket (K = 10 Staf)',
+    description: '60 tiket masuk beruntun pada 10 staf aktif untuk menguji keadilan dan kecepatan komputasi.',
     initialStaffCount: 10,
     ticketCount: 60,
     distribution: 'balanced',
@@ -37,19 +37,19 @@ export const BENCHMARK_SCENARIOS = [
     id: 'dynamic-workforce',
     name: '3. Fluktuasi Staf Dinamis (K: 2 → 6 → 3)',
     description:
-      'Staf bertambah menjadi 6 pada tiket ke-10, lalu berkurang menjadi 3 pada tiket ke-25. Tiket milik staf yang keluar dikembalikan ke antrean dan didistribusikan ulang.',
+      'Staf bertambah menjadi 6 pada tiket ke-10, lalu berkurang menjadi 3 pada tiket ke-25. Tiket milik staf yang keluar dikembalikan ke antrean dan dibagi ulang.',
     initialStaffCount: 2,
     ticketCount: 35,
     distribution: 'balanced',
     dynamicEvents: [
-      { atTicketIndex: 10, targetStaffCount: 6, label: '4 staf tambahan login' },
+      { atTicketIndex: 10, targetStaffCount: 6, label: '4 staf tambahan masuk' },
       { atTicketIndex: 25, targetStaffCount: 3, label: '3 staf selesai shift' },
     ],
   },
   {
     id: 'heavy-skewed',
     name: '4. Dominasi Tiket Rumit (Heavy-Skewed)',
-    description: '30 tiket dengan dominasi kerumitan tinggi–ekstrem (T-07 s.d. T-10) pada 5 staf.',
+    description: '30 tiket dengan dominasi tingkat kesulitan tinggi–ekstrem (T-07 s.d. T-10) pada 5 staf.',
     initialStaffCount: 5,
     ticketCount: 30,
     distribution: 'heavy',

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { IconCircleCheck, IconFlame, IconHistory, IconInfoCircle } from '@tabler/icons-react';
+import { IconBulb, IconCircleCheck, IconFlame, IconHistory, IconInfoCircle } from '@tabler/icons-react';
 import { ALGOS } from '../data/algorithms';
 
 const Tag = ({ children, tone = 'text-slate-400' }) => (
@@ -8,7 +8,7 @@ const Tag = ({ children, tone = 'text-slate-400' }) => (
 
 export default function DecisionPanel({ lastDecision, routingLogs, selectedAlgorithm }) {
   const [tab, setTab] = useState('decision');
-  const [showFormula, setShowFormula] = useState(true);
+  const [showFormula, setShowFormula] = useState(false);
   const algo = ALGOS.find((a) => a.id === selectedAlgorithm) ?? ALGOS[0];
 
   const ranks = lastDecision?.rankings ?? [];
@@ -35,7 +35,7 @@ export default function DecisionPanel({ lastDecision, routingLogs, selectedAlgor
             {showFormula ? 'Sembunyikan rumus' : 'Lihat rumus'}
           </button>
         </div>
-        <p className="mt-1 text-xs leading-relaxed text-slate-400">{algo.desc}</p>
+        <p className="mt-1 text-xs leading-relaxed text-slate-300">{algo.desc}</p>
         {showFormula && (
           <code className="mt-2 block rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-[11px] text-slate-300">
             {algo.formula}
@@ -56,17 +56,25 @@ export default function DecisionPanel({ lastDecision, routingLogs, selectedAlgor
         {tab === 'decision' ? (
           !lastDecision ? (
             <p className="text-xs leading-relaxed text-slate-500">
-              Jalankan simulasi untuk melihat peringkat skor tiap staf dan rincian komponen biaya penugasannya.
+              Jalankan simulasi untuk melihat alasan pemilihan staf dan perbandingan skor setiap kandidat.
             </p>
           ) : (
             <div className="space-y-3">
-              <div className="rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-2 text-xs text-slate-300">
-                <b className="text-white">{lastDecision.ticket.ticketId}</b>{' '}
-                <span className="text-amber-300">
-                  ({lastDecision.ticket.tierId} · {lastDecision.ticket.effectiveWeight} pt)
-                </span>
-                {lastDecision.ticket.isUrgent && <IconFlame size={12} stroke={2} className="ml-1 inline text-rose-400" />}{' '}
-                dialokasikan ke <b className="text-emerald-300">{lastDecision.selected.staff.name}</b>
+              <div className="space-y-2 rounded-xl border border-emerald-500/35 bg-emerald-950/25 p-3 text-xs">
+                <div className="text-slate-200">
+                  <b className="text-white">{lastDecision.ticket.ticketId}</b>{' '}
+                  <span className="text-amber-300">
+                    ({lastDecision.ticket.tierId} · {lastDecision.ticket.effectiveWeight} pt)
+                  </span>
+                  {lastDecision.ticket.isUrgent && <IconFlame size={12} stroke={2} className="ml-1 inline text-rose-400" />}{' '}
+                  diberikan ke <b className="text-emerald-300">{lastDecision.selected.staff.name}</b>
+                </div>
+                {lastDecision.selected.plainReason && (
+                  <p className="flex items-start gap-1.5 border-t border-emerald-500/20 pt-2 text-[11px] leading-relaxed text-slate-300">
+                    <IconBulb size={14} stroke={1.8} className="mt-0.5 shrink-0 text-amber-300" />
+                    <span>{lastDecision.selected.plainReason}</span>
+                  </p>
+                )}
               </div>
 
               <div className="space-y-2">
@@ -87,7 +95,7 @@ export default function DecisionPanel({ lastDecision, routingLogs, selectedAlgor
                           {r.staff.name}
                         </span>
                         <span className="font-mono text-[11px] tabular-nums text-slate-300">
-                          skor {scoreValid ? r.score.toFixed(1) : '—'}
+                          biaya {scoreValid ? r.score.toFixed(1) : '—'}
                         </span>
                       </div>
 
@@ -131,7 +139,7 @@ export default function DecisionPanel({ lastDecision, routingLogs, selectedAlgor
             {routingLogs.map((l, i) => (
               <li
                 key={`${l.ticketId}-${i}`}
-                title={l.reason}
+                title={l.plainReason || l.reason}
                 className="flex items-center justify-between rounded border border-slate-800/80 bg-slate-800/30 px-2.5 py-1.5 text-xs"
               >
                 <span>

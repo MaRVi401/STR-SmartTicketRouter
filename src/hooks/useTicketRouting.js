@@ -9,6 +9,7 @@ const INITIAL_STAFF = 4;
 const INITIAL_TICKETS = 16;
 const DEFAULT_PLAY_INTERVAL_MS = 450;
 const LOG_LIMIT = 100;
+const SINGLE_MEASURE_LOOPS = 25;
 
 const buildLog = (ticket, result, algorithm) => ({
   ticketId: ticket.ticketId,
@@ -18,6 +19,7 @@ const buildLog = (ticket, result, algorithm) => ({
   assignedTo: result.selected.staff.name,
   algorithm,
   reason: result.selected.reason,
+  plainReason: result.selected.plainReason,
 });
 
 export function useTicketRouting() {
@@ -90,9 +92,12 @@ export function useTicketRouting() {
     lastDispatchedIdRef.current = ticket.ticketId;
 
     const runner = getRunner(selectedAlgorithm);
+    let result = null;
     const t0 = performance.now();
-    const result = runner.fn(ticket, staffList, params);
-    const elapsed = performance.now() - t0;
+    for (let i = 0; i < SINGLE_MEASURE_LOOPS; i++) {
+      result = runner.fn(ticket, staffList, params);
+    }
+    const elapsed = (performance.now() - t0) / SINGLE_MEASURE_LOOPS;
     if (!result?.selected) return;
 
     setStaffList(addTicketToStaff(staffList, result.selected.staff.id, ticket));
@@ -158,10 +163,19 @@ export function useTicketRouting() {
     [routingLogs.length],
   );
 
-  const updateParams = useCallback((patch) => {
-    setParams((prev) => ({ ...prev, ...patch }));
-    setBenchmarkResults([]);
-  }, []);
+  const updateParams = useCallback(
+    (patch) => {
+      const next = { ...params, ...patch };
+      setParams(next);
+      if (patch.monotonyPenaltyAlpha !== undefined || patch.maxCapacity !== undefined) {
+        const history = sharedQLAgent.train(sharedQLAgent.lastConfig, next);
+        setTrainingHistory([...history]);
+        setQStatus(sharedQLAgent.getStatus());
+      }
+      setBenchmarkResults([]);
+    },
+    [params],
+  );
 
   const runQLTraining = useCallback(
     (trainConfig) => {

@@ -7,13 +7,16 @@ import WorkloadBoard from './components/WorkloadBoard';
 import DecisionPanel from './components/DecisionPanel';
 import SettingsModal from './components/SettingsModal';
 import BenchmarkModal from './components/BenchmarkModal';
+import GuideModal from './components/GuideModal';
 
 export default function App() {
   const r = useTicketRouting();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [benchmarkOpen, setBenchmarkOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
   const closeBenchmark = useCallback(() => setBenchmarkOpen(false), []);
+  const closeGuide = useCallback(() => setGuideOpen(false), []);
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-slate-950 text-slate-100">
@@ -22,6 +25,7 @@ export default function App() {
         setSelectedAlgorithm={r.setSelectedAlgorithm}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenBenchmark={() => setBenchmarkOpen(true)}
+        onOpenGuide={() => setGuideOpen(true)}
       />
 
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
@@ -51,6 +55,7 @@ export default function App() {
             lastAssignedId={r.lastDecision?.selected?.staff?.id}
             capacity={r.params.maxCapacity}
             hasActiveStaff={r.hasActiveStaff}
+            hasStarted={r.routingLogs.length > 0}
           />
         </main>
 
@@ -79,6 +84,8 @@ export default function App() {
         qStatus={r.qStatus}
         params={r.params}
       />
+
+      <GuideModal isOpen={guideOpen} onClose={closeGuide} />
     </div>
   );
 }

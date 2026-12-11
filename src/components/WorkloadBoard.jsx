@@ -2,10 +2,10 @@ import { IconAlertTriangle, IconCircleCheck, IconFlame, IconPower, IconUserOff }
 import { formatDuration } from '../data/ticketTiers';
 
 const LEGEND = [
-  ['bg-emerald-500', 'Mudah (T-01–03)'],
-  ['bg-amber-500', 'Menengah (T-04–06)'],
-  ['bg-orange-500', 'Sulit (T-07–08)'],
-  ['bg-red-600', 'Ekstrem (T-09–10)'],
+  ['bg-emerald-500', 'Mudah (T-01–03 · 10–30 pt)'],
+  ['bg-amber-500', 'Menengah (T-04–06 · 40–60 pt)'],
+  ['bg-orange-500', 'Sulit (T-07–08 · 75–90 pt)'],
+  ['bg-red-600', 'Ekstrem (T-09–10 · 110–130 pt)'],
 ];
 
 export default function WorkloadBoard({
@@ -103,16 +103,23 @@ export default function WorkloadBoard({
             return (
               <div
                 key={s.id}
-                className={`flex min-w-[3.5rem] flex-1 flex-col items-center gap-1.5 ${offline ? 'opacity-45' : ''}`}
+                className={`flex min-w-[3.75rem] flex-1 flex-col items-center gap-1.5 ${offline ? 'opacity-45' : ''}`}
               >
                 <div
                   title={`Utilisasi kapasitas: ${utilPct}% (${s.activeLoad}/${capacity} pt)`}
-                  className={`flex items-center gap-0.5 text-[11px] font-bold tabular-nums ${
-                    over ? 'text-rose-400' : 'text-white'
-                  }`}
+                  className="flex flex-col items-center leading-tight tabular-nums"
                 >
-                  {over && <IconAlertTriangle size={12} stroke={2} />}
-                  {s.activeLoad}
+                  <span
+                    className={`flex items-center gap-0.5 text-xs font-bold ${
+                      over ? 'text-rose-400' : 'text-white'
+                    }`}
+                  >
+                    {over && <IconAlertTriangle size={12} stroke={2} />}
+                    {s.activeLoad} pt
+                  </span>
+                  <span className={`text-[10px] ${over ? 'text-rose-400' : 'text-slate-500'}`}>
+                    {offline ? 'Offline' : `${utilPct}%`}
+                  </span>
                 </div>
 
                 <div
@@ -162,7 +169,7 @@ export default function WorkloadBoard({
                 >
                   <IconPower size={13} stroke={2} />
                 </button>
-                <div className="w-full truncate text-center text-[10px] text-slate-400">
+                <div className="w-full truncate text-center text-[10px] font-medium text-slate-300">
                   {s.name} ({s.tickets.length})
                 </div>
               </div>

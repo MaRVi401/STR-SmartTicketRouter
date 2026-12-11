@@ -23,7 +23,7 @@ export default function KpiStrip({ metrics }) {
   const items = [
     {
       icon: IconScale,
-      label: 'Std Dev Beban (σ)',
+      label: 'Pemerataan Beban (σ)',
       value: `${metrics.stdDevLoad} pt`,
       badge: spreadBadge,
       pillClass: 'bg-slate-800 text-slate-300',
@@ -32,32 +32,32 @@ export default function KpiStrip({ metrics }) {
     },
     {
       icon: IconActivity,
-      label: "Jain's Fairness (J)",
+      label: 'Tingkat Keadilan (J)',
       value: j.toFixed(4),
       badge: fairnessBadge,
       pillClass: fairnessPill,
-      sub: `Efektivitas gabungan E_total: ${metrics.compositeScore}%`,
+      sub: `Skor kelayakan keseluruhan: ${metrics.compositeScore}%`,
       tone: fairnessTone,
     },
     {
       icon: IconCategory,
-      label: 'Diversitas Tugas (H′)',
+      label: 'Variasi Jenis Tugas (H′)',
       value: metrics.diversityEntropy.toFixed(3),
       badge: metrics.diversityEntropy >= 2 ? 'Beragam' : 'Variasi Rendah',
       pillClass:
         metrics.diversityEntropy >= 2
           ? 'bg-emerald-500/15 text-emerald-300'
           : 'bg-amber-500/15 text-amber-300',
-      sub: 'Entropi Shannon (maks 3,322 untuk 10 tier)',
+      sub: 'Makin tinggi berarti staf tidak mendapat tugas monoton',
       tone: 'text-white',
     },
     {
       icon: IconClock,
-      label: 'Waktu Keputusan',
+      label: 'Kecepatan Keputusan',
       value: `${metrics.executionTimeMs} ms`,
       badge: 'per tiket',
       pillClass: 'bg-slate-800 text-slate-300',
-      sub: 'Latensi komputasi alokasi tiket terakhir',
+      sub: 'Waktu rata-rata memilih staf untuk 1 tiket',
       tone: 'text-white',
     },
   ];

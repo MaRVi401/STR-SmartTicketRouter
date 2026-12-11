@@ -145,3 +145,5 @@ Seluruh hasil komparasi dapat diunduh langsung ke format **`.csv`** melalui tomb
 * **Penulis:** Ahmad Yassin Hasan Al-bana (NIM: 2305001)
 * **Program Studi:** D4 Rekayasa Perangkat Lunak — Politeknik Negeri Indramayu (POLINDRA)
 * **Basis Rujukan:** Pengembangan Domain dari Proyek HKI `algorithmComparation`
+
+`Get-ChildItem -Path package.json, index.html, src -Recurse -File | ForEach-Object { "`n===== FILE: $($_.FullName) =====`n" + (Get-Content $_.FullName -Raw) } | Out-File -FilePath code-dump.txt -Encoding utf8`

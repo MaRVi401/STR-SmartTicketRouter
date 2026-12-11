@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { IconBrain, IconPlayerPlay, IconRestore, IconSettings } from '@tabler/icons-react';
 import Modal from './Modal';
 import { DEFAULT_PARAMS } from '../algorithms/costModel';
@@ -70,6 +70,17 @@ function RewardChart({ history }) {
 
 export default function SettingsModal({ isOpen, onClose, params, updateParams, onTrain, trainingHistory, qStatus }) {
   const [draft, setDraft] = useState({ episodes: '1500', alpha: '0.15', gamma: '0.3', epsilon: '0.3' });
+
+  useEffect(() => {
+    if (isOpen && qStatus?.config) {
+      setDraft({
+        episodes: String(qStatus.config.episodes),
+        alpha: String(qStatus.config.alpha),
+        gamma: String(qStatus.config.gamma),
+        epsilon: String(qStatus.config.epsilon),
+      });
+    }
+  }, [isOpen, qStatus?.config]);
 
   const handleTrain = () => {
     const safe = Object.fromEntries(RL_FIELDS.map((f) => [f.key, clamp(parseFloat(draft[f.key]), f.min, f.max)]));

@@ -104,7 +104,16 @@ export default function Sidebar({
               <option value="light">Dominasi Mudah (T-01 – T-04)</option>
             </select>
             {hasStarted && (
-              <p className="mt-1 text-[10px] text-slate-500">Perubahan jumlah/pola berlaku setelah Reset.</p>
+              <div className="mt-1.5 flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/70 px-2.5 py-1.5">
+                <span className="text-[10px] text-slate-400">Ulangi dengan pola baru?</span>
+                <button
+                  type="button"
+                  onClick={() => resetSimulation(dist, count)}
+                  className="text-[10px] font-semibold text-indigo-400 hover:text-indigo-300"
+                >
+                  Terapkan
+                </button>
+              </div>
             )}
           </div>
         </section>

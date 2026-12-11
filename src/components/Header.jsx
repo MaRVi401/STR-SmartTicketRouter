@@ -1,7 +1,13 @@
-import { IconChartBar, IconRoute, IconSettings } from '@tabler/icons-react';
+import { IconChartBar, IconHelpCircle, IconRoute, IconSettings } from '@tabler/icons-react';
 import { ALGOS } from '../data/algorithms';
 
-export default function Header({ selectedAlgorithm, setSelectedAlgorithm, onOpenSettings, onOpenBenchmark }) {
+export default function Header({
+  selectedAlgorithm,
+  setSelectedAlgorithm,
+  onOpenSettings,
+  onOpenBenchmark,
+  onOpenGuide,
+}) {
   return (
     <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-900 px-4 py-2.5 lg:px-5">
       <div className="flex items-center gap-2.5">
@@ -10,7 +16,9 @@ export default function Header({ selectedAlgorithm, setSelectedAlgorithm, onOpen
         </div>
         <div>
           <h1 className="text-sm font-bold leading-tight tracking-tight text-white">Smart Ticket Router</h1>
-          <p className="hidden text-[11px] text-slate-400 sm:block">Komparasi Perutean Tiket Dinamis 10-Tier</p>
+          <p className="hidden text-[11px] text-slate-400 sm:block">
+            Simulasi Pembagian Tiket Otomatis &amp; Adil (10 Tingkat Kesulitan)
+          </p>
         </div>
       </div>
 
@@ -39,12 +47,20 @@ export default function Header({ selectedAlgorithm, setSelectedAlgorithm, onOpen
 
       <div className="flex items-center gap-2">
         <button
+          onClick={onOpenGuide}
+          title="Panduan cara kerja & penjelasan istilah untuk pemula"
+          className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-slate-600 hover:bg-slate-800"
+        >
+          <IconHelpCircle size={15} stroke={1.75} className="text-sky-400" />
+          <span>Panduan</span>
+        </button>
+        <button
           onClick={onOpenSettings}
           title="Kalibrasi parameter model & pelatihan Q-Learning"
           className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-slate-600 hover:bg-slate-800"
         >
           <IconSettings size={15} stroke={1.75} />
-          <span>Kalibrasi &amp; RL</span>
+          <span className="hidden sm:inline">Kalibrasi &amp; RL</span>
         </button>
         <button
           onClick={onOpenBenchmark}
