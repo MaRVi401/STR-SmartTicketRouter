@@ -7,7 +7,7 @@ import { addTicketToStaff, getRunner, resizeStaff, runBenchmark, takeStaffOfflin
 
 const INITIAL_STAFF = 4;
 const INITIAL_TICKETS = 16;
-const PLAY_INTERVAL_MS = 450;
+const DEFAULT_PLAY_INTERVAL_MS = 450;
 const LOG_LIMIT = 100;
 
 const buildLog = (ticket, result, algorithm) => ({
@@ -32,6 +32,7 @@ export function useTicketRouting() {
   const [trainingHistory, setTrainingHistory] = useState(sharedQLAgent.trainingHistory);
   const [qStatus, setQStatus] = useState(() => sharedQLAgent.getStatus());
   const [isPlaying, setIsPlaying] = useState(false);
+  const [playbackSpeedMs, setPlaybackSpeedMs] = useState(DEFAULT_PLAY_INTERVAL_MS);
   const manualSeq = useRef(0);
   const lastDispatchedIdRef = useRef(null);
 
@@ -50,24 +51,30 @@ export function useTicketRouting() {
     }
   }, []);
 
-  const updateDynamicStaffCount = useCallback((value) => {
-    const { staff, returned } = resizeStaff(staffList, Number(value));
-    if (staff === staffList) return;
-    setStaffList(staff);
-    returnToQueue(returned);
-  }, [staffList, returnToQueue]);
-
-  const toggleStaffStatus = useCallback((staffId) => {
-    const target = staffList.find((s) => s.id === staffId);
-    if (!target) return;
-    if (target.status === 'ACTIVE') {
-      const { staff, returned } = takeStaffOffline(staffList, staffId);
+  const updateDynamicStaffCount = useCallback(
+    (value) => {
+      const { staff, returned } = resizeStaff(staffList, Number(value));
+      if (staff === staffList) return;
       setStaffList(staff);
       returnToQueue(returned);
-    } else {
-      setStaffList(staffList.map((s) => (s.id === staffId ? { ...s, status: 'ACTIVE' } : s)));
-    }
-  }, [staffList, returnToQueue]);
+    },
+    [staffList, returnToQueue],
+  );
+
+  const toggleStaffStatus = useCallback(
+    (staffId) => {
+      const target = staffList.find((s) => s.id === staffId);
+      if (!target) return;
+      if (target.status === 'ACTIVE') {
+        const { staff, returned } = takeStaffOffline(staffList, staffId);
+        setStaffList(staff);
+        returnToQueue(returned);
+      } else {
+        setStaffList(staffList.map((s) => (s.id === staffId ? { ...s, status: 'ACTIVE' } : s)));
+      }
+    },
+    [staffList, returnToQueue],
+  );
 
   const enqueueManualTicket = useCallback((tierId, isUrgent = false) => {
     const tier = TICKET_TIERS.find((t) => t.id === tierId) ?? TICKET_TIERS[0];
@@ -125,53 +132,85 @@ export function useTicketRouting() {
 
   useEffect(() => {
     if (!isPlaying || !canDispatch) return undefined;
-    const id = setTimeout(dispatchNextTicket, PLAY_INTERVAL_MS);
+    const id = setTimeout(dispatchNextTicket, playbackSpeedMs);
     return () => clearTimeout(id);
-  }, [isPlaying, canDispatch, dispatchNextTicket]);
+  }, [isPlaying, canDispatch, dispatchNextTicket, playbackSpeedMs]);
 
-  const resetSimulation = useCallback((distribution = 'balanced', count = INITIAL_TICKETS) => {
-    setIsPlaying(false);
-    lastDispatchedIdRef.current = null;
-    setStaffList(createStaffPool(staffList.length));
-    setTicketQueue(generateTicketStream(count, distribution, DEFAULT_SEED));
-    setRoutingLogs([]);
-    setLastDecision(null);
-    setDecisionTimeMs(0);
-  }, [staffList.length]);
+  const resetSimulation = useCallback(
+    (distribution = 'balanced', count = INITIAL_TICKETS) => {
+      setIsPlaying(false);
+      lastDispatchedIdRef.current = null;
+      setStaffList(createStaffPool(staffList.length));
+      setTicketQueue(generateTicketStream(count, distribution, DEFAULT_SEED));
+      setRoutingLogs([]);
+      setLastDecision(null);
+      setDecisionTimeMs(0);
+    },
+    [staffList.length],
+  );
 
-  const syncInitialQueue = useCallback((distribution, count) => {
-    if (routingLogs.length > 0) return;
-    lastDispatchedIdRef.current = null;
-    setTicketQueue(generateTicketStream(count, distribution, DEFAULT_SEED));
-  }, [routingLogs.length]);
+  const syncInitialQueue = useCallback(
+    (distribution, count) => {
+      if (routingLogs.length > 0) return;
+      lastDispatchedIdRef.current = null;
+      setTicketQueue(generateTicketStream(count, distribution, DEFAULT_SEED));
+    },
+    [routingLogs.length],
+  );
 
   const updateParams = useCallback((patch) => {
     setParams((prev) => ({ ...prev, ...patch }));
     setBenchmarkResults([]);
   }, []);
 
-  const runQLTraining = useCallback((trainConfig) => {
-    const history = sharedQLAgent.train(trainConfig, params);
-    setTrainingHistory([...history]);
-    setQStatus(sharedQLAgent.getStatus());
-    setBenchmarkResults([]);
-    return history;
-  }, [params]);
+  const runQLTraining = useCallback(
+    (trainConfig) => {
+      const history = sharedQLAgent.train(trainConfig, params);
+      setTrainingHistory([...history]);
+      setQStatus(sharedQLAgent.getStatus());
+      setBenchmarkResults([]);
+      return history;
+    },
+    [params],
+  );
 
-  const runFullBenchmark = useCallback((seed = DEFAULT_SEED) => {
-    const results = runBenchmark(BENCHMARK_SCENARIOS, params, seed);
-    setBenchmarkResults(results);
-    return results;
-  }, [params]);
+  const runFullBenchmark = useCallback(
+    (seed = DEFAULT_SEED) => {
+      const results = runBenchmark(BENCHMARK_SCENARIOS, params, seed);
+      setBenchmarkResults(results);
+      return results;
+    },
+    [params],
+  );
 
   return {
-    selectedAlgorithm, setSelectedAlgorithm,
-    staffList, staffCount: staffList.length, hasActiveStaff, updateDynamicStaffCount, toggleStaffStatus,
-    ticketQueue, canDispatch, enqueueManualTicket, dispatchNextTicket, dispatchAllTickets, resetSimulation, syncInitialQueue,
-    routingLogs, lastDecision, metrics,
-    params, updateParams,
-    isPlaying, setIsPlaying,
-    qStatus, trainingHistory, runQLTraining,
-    benchmarkResults, runFullBenchmark,
+    selectedAlgorithm,
+    setSelectedAlgorithm,
+    staffList,
+    staffCount: staffList.length,
+    hasActiveStaff,
+    updateDynamicStaffCount,
+    toggleStaffStatus,
+    ticketQueue,
+    canDispatch,
+    enqueueManualTicket,
+    dispatchNextTicket,
+    dispatchAllTickets,
+    resetSimulation,
+    syncInitialQueue,
+    routingLogs,
+    lastDecision,
+    metrics,
+    params,
+    updateParams,
+    isPlaying,
+    setIsPlaying,
+    playbackSpeedMs,
+    setPlaybackSpeedMs,
+    qStatus,
+    trainingHistory,
+    runQLTraining,
+    benchmarkResults,
+    runFullBenchmark,
   };
 }

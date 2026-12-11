@@ -38,6 +38,8 @@ export default function App() {
           enqueueManualTicket={r.enqueueManualTicket}
           isPlaying={r.isPlaying}
           setIsPlaying={r.setIsPlaying}
+          playbackSpeedMs={r.playbackSpeedMs}
+          setPlaybackSpeedMs={r.setPlaybackSpeedMs}
         />
 
         <main className="flex min-w-0 flex-1 flex-col gap-3 p-4 lg:overflow-y-auto">
@@ -52,7 +54,11 @@ export default function App() {
           />
         </main>
 
-        <DecisionPanel lastDecision={r.lastDecision} routingLogs={r.routingLogs} selectedAlgorithm={r.selectedAlgorithm} />
+        <DecisionPanel
+          lastDecision={r.lastDecision}
+          routingLogs={r.routingLogs}
+          selectedAlgorithm={r.selectedAlgorithm}
+        />
       </div>
 
       <SettingsModal
@@ -71,6 +77,7 @@ export default function App() {
         onRunBenchmark={r.runFullBenchmark}
         benchmarkResults={r.benchmarkResults}
         qStatus={r.qStatus}
+        params={r.params}
       />
     </div>
   );

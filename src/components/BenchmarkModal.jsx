@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   IconCheck,
+  IconCopy,
   IconDownload,
   IconRefresh,
   IconStarFilled,
@@ -33,38 +34,9 @@ const parseScenarioLabel = (scenarioName, ticketCount) => {
   };
 };
 
-const ALGO_INFO = {
-  dijkstra: {
-    role: 'Biaya dasar terendah',
-    badge: 'Fokus Kecepatan',
-    tone: 'text-sky-300 bg-sky-500/10 border-sky-500/30',
-  },
-  astar: {
-    role: 'Prediksi selisih beban',
-    badge: 'Spesialis Beban Rata',
-    tone: 'text-indigo-300 bg-indigo-500/10 border-indigo-500/30',
-  },
-  qlearning: {
-    role: 'Pembelajaran variasi tugas',
-    badge: 'Spesialis Variasi',
-    tone: 'text-amber-300 bg-amber-500/10 border-amber-500/30',
-  },
-  hybrid: {
-    role: 'Gabungan A* + Q-Learning',
-    badge: 'Rekomendasi Utama',
-    tone: 'text-emerald-300 bg-emerald-500/15 border-emerald-500/40',
-  },
-};
-
-const METRIC_DISPLAY = {
-  stdDevLoad: { title: 'Pemerataan Beban (σ)', sub: 'Makin kecil = makin merata' },
-  jainsFairness: { title: 'Indeks Keadilan (J)', sub: 'Makin dekat 1 = makin adil' },
-  diversityEntropy: { title: 'Variasi Tugas (H′)', sub: 'Makin besar = tidak monoton' },
-  executionTimeMs: { title: 'Kecepatan (ms)', sub: 'Makin kecil = makin cepat' },
-};
-
-export default function BenchmarkModal({ isOpen, onClose, onRunBenchmark, benchmarkResults, qStatus }) {
+export default function BenchmarkModal({ isOpen, onClose, onRunBenchmark, benchmarkResults, qStatus, params }) {
   const [scenarioIdx, setScenarioIdx] = useState(0);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     if (isOpen && benchmarkResults.length === 0) onRunBenchmark(DEFAULT_SEED);
@@ -74,7 +46,18 @@ export default function BenchmarkModal({ isOpen, onClose, onRunBenchmark, benchm
   const scenario = ready ? benchmarkResults[Math.min(scenarioIdx, benchmarkResults.length - 1)] : null;
 
   const exportCSV = () => {
-    const rows = [['Skenario', 'Jumlah_Tiket', 'Algoritma', 'StdDev_Beban', 'Jains_Fairness', 'Diversitas_Entropy', 'Waktu_ms']];
+    const rows = [
+      [
+        'Skenario',
+        'Jumlah_Tiket',
+        'Algoritma',
+        'Efektivitas_Gabungan_Pct',
+        'StdDev_Beban',
+        'Jains_Fairness',
+        'Diversitas_Entropy',
+        'Waktu_ms',
+      ],
+    ];
     benchmarkResults.forEach((s) =>
       ALGOS.forEach((a) => {
         const m = s.metricsByAlgo[a.id];
@@ -82,6 +65,7 @@ export default function BenchmarkModal({ isOpen, onClose, onRunBenchmark, benchm
           `"${s.scenarioName.replaceAll('"', '""')}"`,
           s.ticketCount,
           a.label,
+          m.compositeScore,
           m.stdDevLoad,
           m.jainsFairness,
           m.diversityEntropy,
@@ -97,6 +81,31 @@ export default function BenchmarkModal({ isOpen, onClose, onRunBenchmark, benchm
     URL.revokeObjectURL(link.href);
   };
 
+  const copyMarkdownSummary = async () => {
+    if (!ready) return;
+    const lines = [
+      `### Hasil Pengujian Komparatif (Seed ${DEFAULT_SEED}, C_max=${params.maxCapacity} pt, α=${params.monotonyPenaltyAlpha} pt, w₁=${params.hybridWeightHeuristic}, w₂=${params.hybridWeightQL})`,
+      '',
+      '| Skenario | Algoritma | Efektivitas (E_total) | Std Dev (σ) | Jain Fairness (J) | Diversitas (H′) | Waktu (ms) |',
+      '| :--- | :--- | :---: | :---: | :---: | :---: | :---: |',
+    ];
+    benchmarkResults.forEach((s) => {
+      ALGOS.forEach((a) => {
+        const m = s.metricsByAlgo[a.id];
+        lines.push(
+          `| ${s.scenarioName} | ${a.label} | ${m.compositeScore}% | ${m.stdDevLoad} | ${m.jainsFairness} | ${m.diversityEntropy} | ${m.executionTimeMs} |`,
+        );
+      });
+    });
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Abaikan jika izin clipboard dibatasi browser
+    }
+  };
+
   const actions = (
     <>
       <button
@@ -104,6 +113,14 @@ export default function BenchmarkModal({ isOpen, onClose, onRunBenchmark, benchm
         className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:bg-slate-700"
       >
         <IconRefresh size={14} stroke={1.75} /> Ulangi
+      </button>
+      <button
+        onClick={copyMarkdownSummary}
+        disabled={!ready}
+        className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:bg-slate-700 disabled:opacity-40"
+      >
+        {copied ? <IconCheck size={14} stroke={2} className="text-emerald-400" /> : <IconCopy size={14} stroke={1.75} />}
+        {copied ? 'Tersalin' : 'Salin Tabel'}
       </button>
       <button
         onClick={exportCSV}
@@ -120,9 +137,9 @@ export default function BenchmarkModal({ isOpen, onClose, onRunBenchmark, benchm
       isOpen={isOpen}
       onClose={onClose}
       icon={IconTrophy}
-      title="Hasil Pengujian 4 Algoritma"
-      subtitle={`Seed ${DEFAULT_SEED} · Q-Learning ${qStatus.isTrained ? `terlatih (${qStatus.episodes} ep)` : 'default'}`}
-      maxWidth="max-w-4xl"
+      title="Hasil Pengujian Komparatif 4 Algoritma"
+      subtitle={`Seed ${DEFAULT_SEED} · Q-Learning ${qStatus.episodes} ep · C_max ${params.maxCapacity} pt · α ${params.monotonyPenaltyAlpha} pt · w₁=${params.hybridWeightHeuristic}, w₂=${params.hybridWeightQL}`}
+      maxWidth="max-w-5xl"
       actions={actions}
     >
       {!ready ? (
@@ -131,80 +148,105 @@ export default function BenchmarkModal({ isOpen, onClose, onRunBenchmark, benchm
         const summary = Object.fromEntries(
           ALGOS.map((a) => {
             const list = benchmarkResults.map((s) => s.metricsByAlgo[a.id]);
+            const avgComposite = Number((list.reduce((acc, m) => acc + m.compositeScore, 0) / list.length).toFixed(2));
             const avgSigma = Number((list.reduce((acc, m) => acc + m.stdDevLoad, 0) / list.length).toFixed(2));
             const maxSigma = Number(Math.max(...list.map((m) => m.stdDevLoad)).toFixed(2));
             const avgH = Number((list.reduce((acc, m) => acc + m.diversityEntropy, 0) / list.length).toFixed(3));
             const avgJ = Number((list.reduce((acc, m) => acc + m.jainsFairness, 0) / list.length).toFixed(4));
-            return [a.id, { avgSigma, maxSigma, avgH, avgJ }];
+            const avgMs = Number((list.reduce((acc, m) => acc + m.executionTimeMs, 0) / list.length).toFixed(3));
+            const wins = benchmarkResults.filter((s) => {
+              const bestComp = Math.max(...ALGOS.map((al) => s.metricsByAlgo[al.id].compositeScore));
+              return s.metricsByAlgo[a.id].compositeScore === bestComp;
+            }).length;
+            return [a.id, { avgComposite, avgSigma, maxSigma, avgH, avgJ, avgMs, wins }];
           }),
         );
 
-        const hybridBeatsAStarDiv = benchmarkResults.filter(
-          (s) => s.metricsByAlgo.hybrid.diversityEntropy > s.metricsByAlgo.astar.diversityEntropy,
-        ).length;
+        const rankedAlgos = [...ALGOS].sort((a, b) => summary[b.id].avgComposite - summary[a.id].avgComposite);
+        const topAlgo = rankedAlgos[0];
+        const topStats = summary[topAlgo.id];
         const hybridBeatsQLFair = benchmarkResults.filter(
           (s) => s.metricsByAlgo.hybrid.stdDevLoad < s.metricsByAlgo.qlearning.stdDevLoad,
+        ).length;
+        const hybridBeatsAStarDiv = benchmarkResults.filter(
+          (s) => s.metricsByAlgo.hybrid.diversityEntropy >= s.metricsByAlgo.astar.diversityEntropy,
         ).length;
 
         return (
           <div className="space-y-4">
-            {/* 1. RINGKASAN BUKTI EMPIRIS LINTAS 4 SKENARIO */}
-            <section className="rounded-xl border border-emerald-500/35 bg-gradient-to-b from-emerald-950/25 to-slate-950 p-4">
-              <div className="mb-3">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-300">
-                  Ringkasan Bukti Lintas {benchmarkResults.length} Skenario
-                </h3>
-                <p className="mt-0.5 text-xs text-slate-400">
-                  Perbandingan rata-rata performa untuk menjawab permasalahan pemerataan beban sekaligus variasi tugas:
-                </p>
+            {/* 1. BUKTI EMPIRIS MULTI-KRITERIA LINTAS 4 SKENARIO */}
+            <section className="rounded-xl border border-emerald-500/35 bg-gradient-to-b from-emerald-950/30 to-slate-950 p-4">
+              <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-300">
+                    <IconStarFilled size={13} /> Ringkasan Bukti Empiris Lintas {benchmarkResults.length} Skenario
+                  </h3>
+                  <p className="mt-0.5 text-xs text-slate-300">
+                    Peringkat keseluruhan diukur dengan <b className="text-white">Indeks Efektivitas Gabungan</b>:{' '}
+                    <code className="rounded bg-slate-900 px-1.5 py-0.5 text-[11px] text-emerald-300">
+                      E_total = 100 × [0,5·(1 − σ/μ) + 0,5·(H′/log₂10)]
+                    </code>
+                  </p>
+                </div>
+                <span className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-xs font-semibold text-emerald-300">
+                  Peringkat #1: {topAlgo.label} ({topStats.avgComposite}% · unggul di {topStats.wins}/{benchmarkResults.length} skenario)
+                </span>
               </div>
 
-              {/* 3 Poin Argumen Berbasis Data */}
               <div className="mb-3 grid grid-cols-1 gap-2.5 md:grid-cols-3">
                 <div className="rounded-lg border border-slate-800 bg-slate-900/85 p-3 text-xs">
-                  <div className="mb-1 font-semibold text-indigo-300">1. Keterbatasan A* &amp; Dijkstra</div>
+                  <div className="mb-1 font-semibold text-indigo-300">1. Kelemahan Spesialis Beban (A* &amp; Dijkstra)</div>
                   <p className="leading-relaxed text-slate-300">
-                    Beban kerja rata (<b className="text-white">σ = {summary.astar.avgSigma} pt</b>), tetapi variasi tugas lebih rendah (<b className="text-white">H′ = {summary.astar.avgH}</b>) karena kurang mempertimbangkan riwayat jenis tiket.
+                    Beban kerja rata (<b className="text-white">σ = {summary.astar.avgSigma} pt</b>), namun variasi tugas lebih rendah (
+                    <b className="text-white">H′ = {summary.astar.avgH}</b>) karena belum memanfaatkan kebijakan riwayat tier tiket.
                   </p>
                 </div>
 
                 <div className="rounded-lg border border-slate-800 bg-slate-900/85 p-3 text-xs">
-                  <div className="mb-1 font-semibold text-amber-300">2. Keterbatasan Q-Learning</div>
+                  <div className="mb-1 font-semibold text-amber-300">2. Kelemahan Spesialis Variasi (Q-Learning)</div>
                   <p className="leading-relaxed text-slate-300">
-                    Variasi tugas tinggi (<b className="text-white">H′ = {summary.qlearning.avgH}</b>), namun ketimpangan beban bisa melonjak hingga <b className="text-rose-300">σ = {summary.qlearning.maxSigma} pt</b> pada tim kecil atau trafik padat.
+                    Variasi tugas tinggi (<b className="text-white">H′ = {summary.qlearning.avgH}</b>), tetapi ketimpangan beban melonjak hingga{' '}
+                    <b className="text-rose-300">σ = {summary.qlearning.maxSigma} pt</b> (rata-rata <b className="text-white">{summary.qlearning.avgSigma} pt</b>).
                   </p>
                 </div>
 
-                <div className="rounded-lg border border-emerald-500/40 bg-emerald-950/30 p-3 text-xs">
+                <div className="rounded-lg border border-emerald-500/40 bg-emerald-950/35 p-3 text-xs">
                   <div className="mb-1 flex items-center gap-1 font-semibold text-emerald-300">
-                    <IconCheck size={14} stroke={2.2} /> 3. Mengapa Hybrid Unggul
+                    <IconCheck size={14} stroke={2.2} /> 3. Bukti Keseimbangan Hybrid
                   </div>
                   <p className="leading-relaxed text-slate-200">
-                    Menjaga rata-rata beban tetap rapat (<b className="text-emerald-300">σ = {summary.hybrid.avgSigma} pt</b>, lebih merata dari Q-Learning di {hybridBeatsQLFair}/{benchmarkResults.length} skenario) sekaligus lebih beragam dari A* di <b className="text-emerald-300">{hybridBeatsAStarDiv}/{benchmarkResults.length} skenario</b>.
+                    Efektivitas rata-rata <b className="text-emerald-300">{summary.hybrid.avgComposite}%</b>: lebih merata dari Q-Learning di{' '}
+                    <b className="text-white">{hybridBeatsQLFair}/{benchmarkResults.length}</b> skenario (<b className="text-emerald-300">σ = {summary.hybrid.avgSigma} pt</b>) dan menjaga variasi di{' '}
+                    <b className="text-white">{hybridBeatsAStarDiv}/{benchmarkResults.length}</b> skenario (<b className="text-emerald-300">H′ = {summary.hybrid.avgH}</b>).
                   </p>
                 </div>
               </div>
 
-              {/* 4 Kartu Rata-Rata Singkat */}
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                {ALGOS.map((a) => {
+                {rankedAlgos.map((a, idx) => {
                   const st = summary[a.id];
-                  const info = ALGO_INFO[a.id];
-                  const isHybrid = a.id === 'hybrid';
+                  const isFirst = idx === 0;
                   return (
                     <div
                       key={a.id}
                       className={`rounded-xl border p-3 ${
-                        isHybrid
-                          ? 'border-emerald-500/50 bg-emerald-950/20'
-                          : 'border-slate-800 bg-slate-900/70'
+                        isFirst ? 'border-emerald-500/60 bg-emerald-950/25' : 'border-slate-800 bg-slate-900/70'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-1">
-                        <span className={`text-xs font-bold ${a.text}`}>{a.label}</span>
+                        <span className={`text-xs font-bold ${a.text}`}>
+                          #{idx + 1} {a.label}
+                        </span>
+                        <span className={`font-mono text-xs font-bold tabular-nums ${isFirst ? 'text-emerald-300' : 'text-slate-300'}`}>
+                          {st.avgComposite}%
+                        </span>
                       </div>
-                      <span className={`mt-1 inline-block rounded border px-1.5 py-0.5 text-[10px] font-medium ${info.tone}`}>
-                        {info.badge}
+                      <span
+                        className={`mt-1 inline-block rounded border px-1.5 py-0.5 text-[10px] font-medium ${
+                          isFirst ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300' : a.badgeTone
+                        }`}
+                      >
+                        {isFirst ? `★ Optimal (${st.wins}/${benchmarkResults.length} skenario)` : a.badge}
                       </span>
 
                       <div className="mt-2.5 space-y-1 border-t border-slate-800/80 pt-2 text-[11px] tabular-nums">
@@ -214,11 +256,15 @@ export default function BenchmarkModal({ isOpen, onClose, onRunBenchmark, benchm
                         </div>
                         <div className="flex justify-between text-slate-400">
                           <span>Lonjakan maks σ</span>
-                          <b className={st.maxSigma > 50 ? 'text-rose-400' : 'text-slate-200'}>{st.maxSigma} pt</b>
+                          <b className={st.maxSigma > 35 ? 'text-rose-400' : 'text-slate-200'}>{st.maxSigma} pt</b>
                         </div>
                         <div className="flex justify-between text-slate-400">
                           <span>Rata-rata H′</span>
                           <b className="text-slate-200">{st.avgH}</b>
+                        </div>
+                        <div className="flex justify-between text-slate-400">
+                          <span>Rata-rata waktu</span>
+                          <b className="text-slate-200">{st.avgMs} ms</b>
                         </div>
                       </div>
                     </div>
@@ -227,7 +273,7 @@ export default function BenchmarkModal({ isOpen, onClose, onRunBenchmark, benchm
               </div>
             </section>
 
-            {/* 2. DETAIL PER SKENARIO (TAB + 1 TABEL VISUAL TERPADU) */}
+            {/* 2. DETAIL PER SKENARIO */}
             <section className="space-y-2.5">
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {benchmarkResults.map((s, i) => {
@@ -269,9 +315,9 @@ export default function BenchmarkModal({ isOpen, onClose, onRunBenchmark, benchm
               </div>
 
               <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-950">
-                <div className="flex items-center justify-between border-b border-slate-800/80 bg-slate-900/50 px-4 py-2 text-[11px] text-slate-400">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 bg-slate-900/50 px-4 py-2 text-[11px] text-slate-400">
                   <span>Detail Metrik Skenario Aktif</span>
-                  <span>Panjang bar = kualitas relatif (makin penuh = makin baik)</span>
+                  <span>Kolom 1 = sintesis multi-kriteria · Kolom 2–5 = komponen trade-off tunggal</span>
                 </div>
 
                 <div className="overflow-x-auto">
@@ -280,11 +326,12 @@ export default function BenchmarkModal({ isOpen, onClose, onRunBenchmark, benchm
                       <tr className="border-b border-slate-800 bg-slate-900/80 text-slate-300">
                         <th className="px-4 py-3 font-semibold">Algoritma</th>
                         {METRICS.map((m) => (
-                          <th key={m.key} className="px-3.5 py-3 font-semibold">
-                            <div>{METRIC_DISPLAY[m.key].title}</div>
-                            <div className="mt-0.5 text-[10px] font-normal text-slate-500">
-                              {METRIC_DISPLAY[m.key].sub}
-                            </div>
+                          <th
+                            key={m.key}
+                            className={`px-3.5 py-3 font-semibold ${m.highlight ? 'bg-emerald-950/25 text-emerald-300' : ''}`}
+                          >
+                            <div>{m.label}</div>
+                            <div className="mt-0.5 text-[10px] font-normal text-slate-500">{m.sub}</div>
                           </th>
                         ))}
                       </tr>
@@ -302,7 +349,7 @@ export default function BenchmarkModal({ isOpen, onClose, onRunBenchmark, benchm
                                 <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${a.bar}`} />
                                 <div>
                                   <div className={`font-bold ${a.text}`}>{a.label}</div>
-                                  <div className="text-[10px] text-slate-500">{ALGO_INFO[a.id].role}</div>
+                                  <div className="text-[10px] text-slate-500">{a.role}</div>
                                 </div>
                               </div>
                             </td>
@@ -314,10 +361,14 @@ export default function BenchmarkModal({ isOpen, onClose, onRunBenchmark, benchm
                               const barWidth = qualityPercent(val, best, m.better);
 
                               return (
-                                <td key={m.key} className="px-3.5 py-3">
+                                <td
+                                  key={m.key}
+                                  className={`px-3.5 py-3 ${m.highlight ? 'bg-emerald-950/10' : ''}`}
+                                >
                                   <div className="flex items-center justify-between gap-1.5 font-mono tabular-nums">
                                     <span className={isBest ? 'font-bold text-emerald-400' : 'text-slate-200'}>
                                       {val}
+                                      {m.unit ? (m.unit === '%' ? '%' : ` ${m.unit}`) : ''}
                                     </span>
                                     {isBest && (
                                       <span className="inline-flex items-center gap-0.5 rounded bg-emerald-500/15 px-1.5 py-0.5 font-sans text-[10px] font-semibold text-emerald-400">
@@ -328,7 +379,11 @@ export default function BenchmarkModal({ isOpen, onClose, onRunBenchmark, benchm
                                   <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
                                     <div
                                       className={`h-full rounded-full transition-all ${
-                                        isBest ? 'bg-emerald-500' : isHybrid ? 'bg-emerald-400/70' : `${a.bar} opacity-55`
+                                        isBest
+                                          ? 'bg-emerald-500'
+                                          : isHybrid
+                                            ? 'bg-emerald-400/70'
+                                            : `${a.bar} opacity-55`
                                       }`}
                                       style={{ width: `${barWidth}%` }}
                                     />

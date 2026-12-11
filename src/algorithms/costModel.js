@@ -2,27 +2,30 @@ export const DEFAULT_PARAMS = {
   monotonyPenaltyAlpha: 35,
   maxCapacity: 250,
   hybridWeightHeuristic: 0.85,
-  hybridWeightQL: 0.35,
+  hybridWeightQL: 0.75,
 };
 
-export function calculateAssignmentCost(staff, ticket, _activeStaff = [], params = DEFAULT_PARAMS) {
+const MAX_TIER_ENTROPY = Math.log2(10); // Entropi maksimum teoretis untuk 10 tier (T-01 s.d. T-10)
+
+export function calculateAssignmentCost(staff, ticket, params = DEFAULT_PARAMS) {
   const alpha = params.monotonyPenaltyAlpha ?? DEFAULT_PARAMS.monotonyPenaltyAlpha;
   const maxCapacity = params.maxCapacity ?? DEFAULT_PARAMS.maxCapacity;
 
-  const baseCost = staff.activeLoad + ticket.effectiveWeight;
+  const projectedLoad = staff.activeLoad + ticket.effectiveWeight;
   const duplicateCount = staff.tickets.filter((t) => t.tierId === ticket.tierId).length;
   const monotonyPenalty = duplicateCount * alpha;
 
-  const overloadExcess = Math.max(0, baseCost - maxCapacity);
+  const overloadExcess = Math.max(0, projectedLoad - maxCapacity);
   const overloadPenalty = overloadExcess * 3;
 
   const extremeCount = ticket.level >= 9 ? staff.tickets.filter((t) => t.level >= 9).length : 0;
   const extremePenalty = extremeCount * 60;
 
-  const totalCost = baseCost + monotonyPenalty + overloadPenalty + extremePenalty;
+  const totalCost = projectedLoad + monotonyPenalty + overloadPenalty + extremePenalty;
 
   return {
-    baseCost,
+    projectedLoad,
+    baseCost: projectedLoad,
     monotonyPenalty,
     overloadPenalty,
     extremePenalty,
@@ -42,6 +45,7 @@ export function computeEvaluationMetrics(staffList, executionTimeMs = 0) {
       stdDevLoad: 0,
       jainsFairness: 1,
       diversityEntropy: 0,
+      compositeScore: 0,
       executionTimeMs: Number(executionTimeMs.toFixed(3)),
     };
   }
@@ -56,7 +60,7 @@ export function computeEvaluationMetrics(staffList, executionTimeMs = 0) {
   const stdDevLoad = Math.sqrt(variance);
 
   const sumSquares = loads.reduce((acc, v) => acc + v ** 2, 0);
-  const jainsFairness = sumSquares === 0 ? 1 : (sumLoad ** 2) / (k * sumSquares);
+  const jainsFairness = sumSquares === 0 ? 1 : sumLoad ** 2 / (k * sumSquares);
 
   const entropies = active.map((s) => {
     const total = s.tickets.length;
@@ -72,6 +76,13 @@ export function computeEvaluationMetrics(staffList, executionTimeMs = 0) {
   });
   const diversityEntropy = entropies.reduce((acc, v) => acc + v, 0) / k;
 
+  // Efisiensi Pemerataan Beban Linier: 1 - (σ / μ)
+  const loadBalanceEfficiency = avgLoad === 0 ? 0 : Math.max(0, 1 - stdDevLoad / avgLoad);
+  // Efisiensi Diversitas Tugas Ternormalisasi: H' / log2(10)
+  const normalizedEntropy = Math.min(1, diversityEntropy / MAX_TIER_ENTROPY);
+  // Indeks Efektivitas Gabungan (0–100%)
+  const compositeScore = sumLoad === 0 ? 0 : (loadBalanceEfficiency * 0.5 + normalizedEntropy * 0.5) * 100;
+
   return {
     avgLoad: Number(avgLoad.toFixed(1)),
     minLoad,
@@ -79,6 +90,7 @@ export function computeEvaluationMetrics(staffList, executionTimeMs = 0) {
     stdDevLoad: Number(stdDevLoad.toFixed(2)),
     jainsFairness: Number(jainsFairness.toFixed(4)),
     diversityEntropy: Number(diversityEntropy.toFixed(3)),
+    compositeScore: Number(compositeScore.toFixed(2)),
     executionTimeMs: Number(executionTimeMs.toFixed(3)),
   };
 }

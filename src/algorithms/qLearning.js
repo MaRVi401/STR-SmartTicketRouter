@@ -4,6 +4,7 @@ import { createSeededRandom, DEFAULT_SEED } from '../data/benchmarkScenarios';
 
 const DEFAULT_Q_VALUE = 20;
 const REWARD_FAIRNESS_SCALE = 500;
+export const TOTAL_DISCRETE_STATES = 18; // 3 Tier (L/M/H) × 3 Load (LOW/MID/HIGH) × 2 Novelty (NEW/DUP)
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, Number.isFinite(value) ? value : min));
 
@@ -21,8 +22,9 @@ export class QLearningTicketAgent {
     this.isTrained = false;
     this.episodesTrained = 0;
     this.trainingHistory = [];
+    this.lastConfig = { episodes: 1500, alpha: 0.15, gamma: 0.3, epsilon: 0.3, seed: DEFAULT_SEED };
     // Otomatis melatih kebijakan awal agar Q-Learning & Hybrid langsung optimal saat aplikasi dibuka
-    this.train({ episodes: 1500, alpha: 0.15, gamma: 0.3, epsilon: 0.3, seed: DEFAULT_SEED });
+    this.train(this.lastConfig);
   }
 
   getQValue(stateKey) {
@@ -30,7 +32,13 @@ export class QLearningTicketAgent {
   }
 
   getStatus() {
-    return { isTrained: this.isTrained, states: this.qTable.size, episodes: this.episodesTrained };
+    return {
+      isTrained: this.isTrained,
+      states: this.qTable.size,
+      totalStates: TOTAL_DISCRETE_STATES,
+      episodes: this.episodesTrained,
+      config: this.lastConfig,
+    };
   }
 
   train(config = {}, params) {
@@ -38,7 +46,8 @@ export class QLearningTicketAgent {
     const alpha = clamp(config.alpha ?? 0.15, 0.01, 1);
     const gamma = clamp(config.gamma ?? 0.3, 0.1, 0.99);
     const epsilon = clamp(config.epsilon ?? 0.3, 0.05, 0.8);
-    const rng = createSeededRandom(config.seed ?? DEFAULT_SEED);
+    const seed = config.seed ?? DEFAULT_SEED;
+    const rng = createSeededRandom(seed);
 
     this.qTable.clear();
     const history = [];
@@ -73,7 +82,7 @@ export class QLearningTicketAgent {
 
         const chosen = staffPool[chosenIdx];
         const stateKey = buildStateKey(chosen, ticket, avgLoad);
-        const cost = calculateAssignmentCost(chosen, ticket, staffPool, params);
+        const cost = calculateAssignmentCost(chosen, ticket, params);
         const fairnessBefore = computeEvaluationMetrics(staffPool).jainsFairness;
 
         chosen.activeLoad += ticket.effectiveWeight;
@@ -105,6 +114,7 @@ export class QLearningTicketAgent {
     this.isTrained = true;
     this.episodesTrained = episodes;
     this.trainingHistory = history;
+    this.lastConfig = { episodes, alpha, gamma, epsilon, seed };
     return history;
   }
 }
@@ -121,7 +131,7 @@ export function selectStaffQLearning(ticket, staffList, params, agent = sharedQL
     activeStaff.map((staff) => {
       const stateKey = buildStateKey(staff, ticket, avgTeamLoad);
       const qValue = agent.getQValue(stateKey);
-      const breakdown = calculateAssignmentCost(staff, ticket, activeStaff, params);
+      const breakdown = calculateAssignmentCost(staff, ticket, params);
       const score =
         -qValue +
         (breakdown.overloadPenalty > 0 ? 500 : 0) +
@@ -132,6 +142,7 @@ export function selectStaffQLearning(ticket, staffList, params, agent = sharedQL
         gScore: breakdown.totalCost,
         hScore: 0,
         qScore: qValue,
+        qMode: 'value',
         breakdown,
         reason: `Q-Learning Q(${stateKey})=${qValue.toFixed(1)}`,
       };

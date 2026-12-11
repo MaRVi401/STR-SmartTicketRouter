@@ -14,9 +14,10 @@ export function selectStaffAStar(ticket, staffList, params) {
 
   return rankCandidates(
     activeStaff.map((staff) => {
-      const breakdown = calculateAssignmentCost(staff, ticket, activeStaff, params);
+      const breakdown = calculateAssignmentCost(staff, ticket, params);
+      const projectedLoad = breakdown.projectedLoad ?? staff.activeLoad + ticket.effectiveWeight;
       const g = breakdown.totalCost;
-      const h = Math.max(0, breakdown.projectedLoad - idealAverage) * ASTAR_HEURISTIC_FACTOR;
+      const h = Math.max(0, projectedLoad - idealAverage) * ASTAR_HEURISTIC_FACTOR;
       const f = g + h;
       return {
         staff,

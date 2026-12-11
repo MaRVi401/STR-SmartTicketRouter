@@ -36,7 +36,8 @@ export const BENCHMARK_SCENARIOS = [
   {
     id: 'dynamic-workforce',
     name: '3. Fluktuasi Staf Dinamis (K: 2 → 6 → 3)',
-    description: 'Staf bertambah menjadi 6 pada tiket ke-10, lalu berkurang menjadi 3 pada tiket ke-25. Tiket milik staf yang keluar dikembalikan ke antrean dan didistribusikan ulang.',
+    description:
+      'Staf bertambah menjadi 6 pada tiket ke-10, lalu berkurang menjadi 3 pada tiket ke-25. Tiket milik staf yang keluar dikembalikan ke antrean dan didistribusikan ulang.',
     initialStaffCount: 2,
     ticketCount: 35,
     distribution: 'balanced',

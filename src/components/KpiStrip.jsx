@@ -4,58 +4,88 @@ export default function KpiStrip({ metrics }) {
   const j = metrics.jainsFairness;
   const fairnessTone = j >= 0.95 ? 'text-emerald-400' : j >= 0.85 ? 'text-amber-400' : 'text-rose-400';
   const fairnessBadge = j >= 0.95 ? 'Sangat Adil' : j >= 0.85 ? 'Cukup Adil' : 'Timpang';
+  const fairnessPill =
+    j >= 0.95
+      ? 'bg-emerald-500/15 text-emerald-300'
+      : j >= 0.85
+        ? 'bg-amber-500/15 text-amber-300'
+        : 'bg-rose-500/15 text-rose-300';
 
-  const spreadBadge = metrics.avgLoad === 0
-    ? 'Belum ada beban'
-    : metrics.stdDevLoad <= 15 ? 'Sangat Merata' : metrics.stdDevLoad <= 40 ? 'Cukup Merata' : 'Kurang Merata';
+  const spreadBadge =
+    metrics.avgLoad === 0
+      ? 'Belum ada beban'
+      : metrics.stdDevLoad <= 15
+        ? 'Sangat Merata'
+        : metrics.stdDevLoad <= 40
+          ? 'Cukup Merata'
+          : 'Kurang Merata';
 
   const items = [
     {
       icon: IconScale,
       label: 'Std Dev Beban (σ)',
-      value: metrics.stdDevLoad,
+      value: `${metrics.stdDevLoad} pt`,
       badge: spreadBadge,
+      pillClass: 'bg-slate-800 text-slate-300',
+      sub: `Rata-rata ${metrics.avgLoad} pt (min ${metrics.minLoad} · maks ${metrics.maxLoad})`,
       tone: 'text-white',
-      help: `Rata-rata ${metrics.avgLoad} pt (min ${metrics.minLoad}, maks ${metrics.maxLoad} pt). Semakin kecil, semakin merata.`,
     },
     {
       icon: IconActivity,
       label: "Jain's Fairness (J)",
-      value: j,
+      value: j.toFixed(4),
       badge: fairnessBadge,
+      pillClass: fairnessPill,
+      sub: `Efektivitas gabungan E_total: ${metrics.compositeScore}%`,
       tone: fairnessTone,
-      help: 'Indeks keadilan distribusi beban skala 0–1 (mendekati 1 = adil sempurna).',
     },
     {
       icon: IconCategory,
-      label: 'Diversitas (H′)',
-      value: metrics.diversityEntropy,
-      badge: metrics.diversityEntropy >= 2 ? 'Tugas Beragam' : 'Variasi Rendah',
+      label: 'Diversitas Tugas (H′)',
+      value: metrics.diversityEntropy.toFixed(3),
+      badge: metrics.diversityEntropy >= 2 ? 'Beragam' : 'Variasi Rendah',
+      pillClass:
+        metrics.diversityEntropy >= 2
+          ? 'bg-emerald-500/15 text-emerald-300'
+          : 'bg-amber-500/15 text-amber-300',
+      sub: 'Entropi Shannon (maks 3,322 untuk 10 tier)',
       tone: 'text-white',
-      help: 'Entropi Shannon variasi level tiket per staf. Semakin tinggi berarti tidak monoton.',
     },
     {
       icon: IconClock,
       label: 'Waktu Keputusan',
       value: `${metrics.executionTimeMs} ms`,
       badge: 'per tiket',
+      pillClass: 'bg-slate-800 text-slate-300',
+      sub: 'Latensi komputasi alokasi tiket terakhir',
       tone: 'text-white',
-      help: 'Waktu komputasi rata-rata per penugasan tiket.',
     },
   ];
 
   return (
-    <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-      {items.map(({ icon: Icon, label, value, badge, help, tone }) => (
-        <div key={label} title={help} className="flex items-center gap-3 rounded-xl border border-slate-800 bg-slate-900 px-4 py-3">
-          <Icon size={20} stroke={1.5} className="shrink-0 text-slate-500" />
-          <div className="min-w-0">
-            <div className="truncate text-[11px] text-slate-400">{label}</div>
-            <div className="mt-0.5 flex items-baseline gap-2">
-              <span className={`text-lg font-bold leading-none tabular-nums ${tone}`}>{value}</span>
-              <span className="truncate text-[11px] text-slate-500">{badge}</span>
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 2xl:grid-cols-4">
+      {items.map(({ icon: Icon, label, value, badge, pillClass, sub, tone }) => (
+        <div
+          key={label}
+          className="flex flex-col justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900 px-4 py-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-slate-400">{label}</span>
+            <div className="rounded-lg border border-slate-800 bg-slate-950 p-1.5">
+              <Icon size={15} stroke={1.7} className="text-slate-400" />
             </div>
           </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+            <span className={`whitespace-nowrap text-xl font-bold leading-none tracking-tight tabular-nums ${tone}`}>
+              {value}
+            </span>
+            <span className={`whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-medium ${pillClass}`}>
+              {badge}
+            </span>
+          </div>
+
+          <p className="text-[11px] leading-snug text-slate-400">{sub}</p>
         </div>
       ))}
     </div>

@@ -9,7 +9,7 @@ export function selectStaffDijkstra(ticket, staffList, params) {
 
   return rankCandidates(
     activeStaff.map((staff) => {
-      const breakdown = calculateAssignmentCost(staff, ticket, activeStaff, params);
+      const breakdown = calculateAssignmentCost(staff, ticket, params);
       const g = breakdown.totalCost;
       return {
         staff,

@@ -1,6 +1,8 @@
 import { DEFAULT_PARAMS, calculateAssignmentCost, rankCandidates } from './costModel';
 import { buildStateKey, sharedQLAgent } from './qLearning';
 
+const Q_ADVANTAGE_SCALE = 1.6; // Menyelaraskan satuan ΔQ agar sebanding dengan skala poin beban kerja
+
 export function selectStaffHybrid(ticket, staffList, params = DEFAULT_PARAMS, agent = sharedQLAgent) {
   const activeStaff = staffList.filter((s) => s.status === 'ACTIVE');
   if (activeStaff.length === 0) return null;
@@ -14,12 +16,12 @@ export function selectStaffHybrid(ticket, staffList, params = DEFAULT_PARAMS, ag
   const minProjectedLoad = Math.min(...activeStaff.map((s) => s.activeLoad + ticket.effectiveWeight));
 
   const rawCandidates = activeStaff.map((staff) => {
-    const breakdown = calculateAssignmentCost(staff, ticket, activeStaff, params);
-    const projectedLoad = staff.activeLoad + ticket.effectiveWeight;
+    const breakdown = calculateAssignmentCost(staff, ticket, params);
+    const projectedLoad = breakdown.projectedLoad ?? staff.activeLoad + ticket.effectiveWeight;
 
     const excessOverIdeal = Math.max(0, projectedLoad - idealProjectedLoad);
     const dispersionGap = projectedLoad - minProjectedLoad;
-    const hScore = 1.35 * excessOverIdeal + 0.45 * dispersionGap;
+    const hScore = 1.45 * excessOverIdeal + 0.55 * dispersionGap;
 
     const stateKey = buildStateKey(staff, ticket, avgTeamLoad);
     const qValue = agent.getQValue(stateKey);
@@ -39,15 +41,18 @@ export function selectStaffHybrid(ticket, staffList, params = DEFAULT_PARAMS, ag
   return rankCandidates(
     rawCandidates.map((c) => {
       const qAdvantage = c.qValue - meanQ;
-      const score = c.gScore + w1 * c.hScore - w2 * qAdvantage;
+      const weightedH = w1 * c.hScore;
+      const weightedQ = w2 * (qAdvantage * Q_ADVANTAGE_SCALE);
+      const score = c.gScore + weightedH - weightedQ;
       return {
         staff: c.staff,
         score,
         gScore: c.gScore,
-        hScore: w1 * c.hScore,
-        qScore: qAdvantage,
+        hScore: weightedH,
+        qScore: weightedQ,
+        qMode: 'advantage',
         breakdown: c.breakdown,
-        reason: `Hybrid g=${c.gScore.toFixed(0)} + w1·h=${(w1 * c.hScore).toFixed(1)} − w2·ΔQ=${(w2 * qAdvantage).toFixed(1)} (${c.stateKey})`,
+        reason: `Hybrid g=${c.gScore.toFixed(0)} + w₁·h=${weightedH.toFixed(1)} − w₂·ΔQ=${weightedQ.toFixed(1)} (${c.stateKey})`,
       };
     }),
   );
